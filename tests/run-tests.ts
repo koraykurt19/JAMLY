@@ -103,6 +103,8 @@ const appLayoutSource = () =>
   readFileSync(resolve(process.cwd(), "src/app/layout.tsx"), "utf8");
 const jamlyLogoSource = () =>
   readFileSync(resolve(process.cwd(), "src/components/jamly-logo.tsx"), "utf8");
+const earlyAccessPageSource = () =>
+  readFileSync(resolve(process.cwd(), "src/components/early-access-page.tsx"), "utf8");
 const robotsSource = () =>
   readFileSync(resolve(process.cwd(), "src/app/robots.ts"), "utf8");
 const sitemapSource = () =>
@@ -427,6 +429,7 @@ const tests: TestCase[] = [
     run() {
       const files = [
         resolve(process.cwd(), "src", "app", "layout.tsx"),
+        resolve(process.cwd(), "src", "components", "early-access-page.tsx"),
         ...uiSourceFiles(resolve(process.cwd(), "src", "components", "admin")),
         ...uiSourceFiles(resolve(process.cwd(), "src", "app", "admin")),
         ...uiSourceFiles(resolve(process.cwd(), "src", "app", "early-access"))
@@ -440,6 +443,21 @@ const tests: TestCase[] = [
           `${file} contains likely mojibake`
         );
       }
+    }
+  },
+  {
+    name: "pre-register page keeps launch widgets removed",
+    run() {
+      const source = earlyAccessPageSource();
+
+      assert.ok(source.includes("<EarlyAccessForm"));
+      assert.ok(source.includes('id="early-access-form"'));
+      assert.equal(source.includes("Launch Pass"), false);
+      assert.equal(source.includes("Beat Streak"), false);
+      assert.equal(source.includes("Launch Challenge"), false);
+      assert.equal(source.includes("<LaunchPass"), false);
+      assert.equal(source.includes("<LaunchBeatGame"), false);
+      assert.equal(source.includes("<LaunchChallenge"), false);
     }
   },
   {
