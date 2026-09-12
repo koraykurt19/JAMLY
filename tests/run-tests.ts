@@ -49,14 +49,6 @@ import {
   waitlistIntentScore
 } from "../src/lib/waitlist-admin";
 import { betaAllowedHandleSet, isHandleBetaAllowed } from "../src/lib/beta-access";
-import {
-  buildBeatSequence,
-  launchChallengeBenefit,
-  launchChallengeTier,
-  launchBenefitForScore,
-  launchReadinessScore,
-  scoreBeatAttempt
-} from "../src/lib/launch-mini-game";
 import { planArtifactPrune } from "../src/lib/artifact-retention";
 import {
   extractStorageReference,
@@ -494,61 +486,6 @@ const tests: TestCase[] = [
       assert.deepEqual(sanitizeLaunchSignal({ priority: "Z", beatScore: 999999 }), {});
     }
   },
-  {
-    name: "pre-register beat streak mini-game scores only exact sequences",
-    run() {
-      const first = buildBeatSequence(1);
-      assert.deepEqual(first, ["snare", "bass", "snare"]);
-
-      const partial = scoreBeatAttempt(first.slice(0, 2), ["snare", "bass"]);
-      assert.equal(partial.correct, true);
-      assert.equal(partial.completed, true);
-
-      const miss = scoreBeatAttempt(first, ["snare", "kick", "snare"]);
-      assert.equal(miss.correct, false);
-      assert.equal(miss.points, 0);
-
-      const hit = scoreBeatAttempt(first, first);
-      assert.equal(hit.correct, true);
-      assert.equal(hit.completed, true);
-      assert.equal(hit.points, 360);
-    }
-  },
-  {
-    name: "pre-register beat streak benefit tiers remain stable",
-    run() {
-      assert.equal(launchBenefitForScore(0, "en"), "Founding list signal");
-      assert.equal(launchBenefitForScore(1200, "en"), "Early wave priority");
-      assert.equal(launchBenefitForScore(2400, "en"), "Studio Alpha badge");
-      assert.equal(launchBenefitForScore(1200, "tr"), "Erken dalga onceligi");
-    }
-  },
-  {
-    name: "pre-register launch challenge tiers remain stable",
-    run() {
-      assert.equal(launchChallengeTier([]), "starter");
-      assert.equal(launchChallengeTier(["profile"]), "warm");
-      assert.equal(launchChallengeTier(["profile", "referral"]), "priority");
-      assert.equal(launchChallengeTier(["profile", "referral", "drop"]), "alpha");
-      assert.equal(launchChallengeTier(["profile", "profile", "drop"]), "priority");
-      assert.equal(launchChallengeBenefit("alpha", "en"), "Alpha wave signal");
-      assert.equal(launchChallengeBenefit("priority", "tr"), "Oncelikli davet sinyali");
-      assert.equal(
-        launchReadinessScore({
-          priority: "A",
-          readiness: "ready",
-          challengeTier: "alpha",
-          completedChallenges: ["profile", "referral", "drop"],
-          beatScore: 2400,
-          beatAccuracy: 92,
-          beatBestStreak: 4
-        }),
-        100
-      );
-      assert.ok(launchReadinessScore({ priority: "C", readiness: "explore" }) < 30);
-    }
-  },
-
   // --- Money --------------------------------------------------------------
   {
     name: "money converts to minor units without float drift",

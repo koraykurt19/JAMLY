@@ -13,10 +13,8 @@ import {
   buildReferralUrl,
   extractUtm,
   normalizeReferralCode,
-  sanitizeLaunchSignal,
   validateWaitlistSubmission,
   waitlistInterests,
-  type WaitlistLaunchSignal,
   type WaitlistInterest,
   type WaitlistPersona
 } from "@/lib/waitlist";
@@ -27,7 +25,7 @@ type SubmitState =
   | { status: "error"; message: string; fields: Record<string, string> }
   | { status: "success"; queuePosition: number; referralCode: string; alreadyRegistered: boolean };
 
-export function EarlyAccessForm({ launchSignal }: { launchSignal?: WaitlistLaunchSignal }) {
+export function EarlyAccessForm() {
   const { language } = useI18n();
   const copy = getEarlyAccessCopy(language);
   const formId = useId();
@@ -70,8 +68,7 @@ export function EarlyAccessForm({ launchSignal }: { launchSignal?: WaitlistLaunc
       referralCode,
       acceptedTerms,
       marketingOptIn,
-      utm,
-      launchSignal: sanitizeLaunchSignal(launchSignal)
+      utm
     };
 
     const localErrors = validateWaitlistSubmission(submission);
@@ -161,7 +158,7 @@ export function EarlyAccessForm({ launchSignal }: { launchSignal?: WaitlistLaunc
   if (state.status === "success") {
     return (
       <Card className="border-jam-blue/24 bg-jam-blue/[0.07]" padded={false}>
-        <div className="flex flex-col gap-5 p-6 sm:p-7">
+        <div className="flex flex-col gap-4 p-5 sm:p-6">
           <div className="flex items-start gap-3">
             <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-jam-blue/16 text-jam-mint">
               <PartyPopper size={20} />
@@ -210,7 +207,7 @@ export function EarlyAccessForm({ launchSignal }: { launchSignal?: WaitlistLaunc
 
   return (
     <Card padded={false}>
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5 p-6 sm:p-7">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4 p-5 sm:p-6">
         <div>
           <h3 className="text-lg font-semibold text-white">{copy.formTitle}</h3>
           <p className="mt-1 text-[13px] leading-6 text-content-muted">{copy.formSubtitle}</p>
