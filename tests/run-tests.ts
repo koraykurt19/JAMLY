@@ -1,3 +1,4 @@
+import { renderEmail } from "../src/lib/server/mailer";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -146,6 +147,31 @@ const uiSourceFiles = (dir: string): string[] =>
   });
 
 const tests: TestCase[] = [
+  {
+    name: "early access emails render localized HTML and plain text without exposing markup",
+    run() {
+      for (const locale of ["tr", "en"] as const) {
+        for (const template of ["waitlist_verification", "waitlist_welcome", "waitlist_invite"] as const) {
+          const email = renderEmail({ template, locale, to: "listener@example.com", subject: "Jamly",
+            payload: { queuePosition: 42, referralCode: '<script>alert("x")</script>',
+              verifyUrl: "https://getjamly.com/verify?token=demo&source=email",
+              preRegisterUrl: "https://getjamly.com", inviteCode: "BETA-DEMO", reservedUsername: "producer" } });
+          assert.ok(email.html.includes(`<html lang="${locale}">`));
+          assert.ok(email.html.includes('role="presentation"'));
+          assert.ok(email.html.includes('src="cid:jamly-email-wordmark"'));
+          assert.ok(!email.html.includes('>JAMLY</a>'));
+          assert.ok(email.html.includes("&lt;script&gt;"));
+          assert.ok(!email.html.includes("<script>"));
+          assert.ok(email.text.includes("42"));
+          assert.ok(!email.text.includes("<!doctype"));
+          if (template === "waitlist_verification") assert.ok(email.html.includes("token=demo&amp;source=email"));
+          if (template === "waitlist_invite") assert.ok(email.text.includes("BETA-DEMO"));
+          if (template === "waitlist_welcome") assert.ok(!email.html.includes("<pre>"));
+        }
+      }
+    }
+  },
+
   {
     name: "Jamly contact routes build encoded mailto links",
     run() {
@@ -1065,7 +1091,7 @@ const tests: TestCase[] = [
       assert.ok(mailer.includes("inviteCode"));
       assert.ok(mailer.includes("Beta invite code"));
       assert.ok(mailer.includes("This email alone does not grant sign-in access"));
-      assert.ok(mailer.includes("Urun erisimi ayri admin onayi ile acilir"));
+      assert.ok(mailer.includes("Ürün erişimi ayrı admin onayı ile açılır"));
     }
   },
   {

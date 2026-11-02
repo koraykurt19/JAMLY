@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import nodemailer from "nodemailer";
 import { createServiceClient } from "@/lib/server/rate-limit";
 import { createServiceRoleClient } from "@/lib/server/supabase-service";
@@ -80,15 +82,13 @@ export async function enqueueEmail(input: EnqueueInput) {
   }
 
   const id = data as unknown as string;
-  const rendered = renderEmail(input);
-
   if (isSuppressedRecipient(input.to)) {
     await markEmailSuppressed(id, "suppressed_test_recipient");
     logRenderedEmail(input);
     return { queued: true as const, id, delivery: "suppressed" as const };
   }
 
-  const delivery = await deliverEmail({ ...input, ...rendered });
+  const delivery = await deliverEmail(input);
 
   if (!delivery.configured) {
     logRenderedEmail(input);
@@ -101,8 +101,8 @@ export async function enqueueEmail(input: EnqueueInput) {
 
 const verificationCopy = {
   tr: {
-    subject: "Jamly erken kaydini dogrula",
-    heading: "Erken kaydini dogrula"
+    subject: "Jamly erken kaydını doğrula",
+    heading: "Erken kaydını doğrula"
   },
   en: {
     subject: "Confirm your Jamly early access",
@@ -147,9 +147,9 @@ export async function queueWaitlistInviteEmail(input: {
     template: "waitlist_invite",
     to: input.email,
     locale: input.locale,
-    subject: tr ? "Jamly beta davetin hazir" : "Your Jamly beta invite is ready",
+    subject: tr ? "Jamly beta davetin hazır" : "Your Jamly beta invite is ready",
     payload: {
-      heading: tr ? "Beta davetin hazir" : "Your beta invite is ready",
+      heading: tr ? "Beta davetin hazır" : "Your beta invite is ready",
       queuePosition: input.queuePosition,
       referralCode: input.referralCode,
       inviteCode: input.inviteCode ?? null,
@@ -160,31 +160,70 @@ export async function queueWaitlistInviteEmail(input: {
   });
 }
 
+export async function queueWaitlistWelcomeEmail(input: {
+  email: string;
+  locale: "tr" | "en";
+  queuePosition: number;
+  referralCode: string;
+}) {
+  return enqueueEmail({
+    template: "waitlist_welcome",
+    to: input.email,
+    locale: input.locale,
+    subject: input.locale === "tr" ? "Jamly’ye hoş geldin!" : "Welcome to Jamly!",
+    payload: { queuePosition: input.queuePosition, referralCode: input.referralCode, preRegisterUrl: preRegisterOrigin() }
+  });
+}
+
 type RenderedEmail = {
   html: string;
   text: string;
 };
 
-function renderEmail(input: EnqueueInput): RenderedEmail {
+export const EMAIL_TEMPLATE_VERSION = "2026-11-02.1";
+
+/** Shared by SMTP delivery and the MIME smoke test; the logo travels with the email. */
+export async function buildEmailMessage(input: EnqueueInput): Promise<nodemailer.SendMailOptions> {
+  const rendered = renderEmail(input);
+  return {
+    from: emailSender(),
+    to: input.to,
+    replyTo: emailReplyTo(),
+    subject: input.subject,
+    text: rendered.text,
+    html: rendered.html,
+    headers: { "X-Jamly-Template-Version": EMAIL_TEMPLATE_VERSION },
+    attachments: [{
+      filename: "jamly-email-wordmark.png",
+      content: await readFile(join(process.cwd(), "public/brand/jamly-email-wordmark.png")),
+      contentType: "image/png",
+      contentDisposition: "inline",
+      cid: "jamly-email-wordmark"
+    }]
+  };
+}
+
+export function renderEmail(input: EnqueueInput): RenderedEmail {
   if (input.template === "waitlist_verification") {
     const verifyUrl = String(input.payload.verifyUrl ?? "");
     const queuePosition = String(input.payload.queuePosition ?? "");
     const referralCode = String(input.payload.referralCode ?? "");
     const tr = input.locale === "tr";
-    const title = tr ? "Jamly erken kaydini dogrula" : "Confirm your Jamly early access";
+    const title = tr ? "Jamly erken kaydını doğrula" : "Confirm your Jamly early access";
     const lead = tr
-      ? "Kurucu uye sirani ayirmak icin e-posta adresini dogrula."
+      ? "Kurucu üye sıranı ayırmak için e-posta adresini doğrula."
       : "Confirm your email address to keep your founding member spot.";
-    const position = tr ? `Sira numaran: #${queuePosition}` : `Your queue position: #${queuePosition}`;
+    const position = tr ? `Sıra numaran: #${queuePosition}` : `Your queue position: #${queuePosition}`;
     const referral = tr ? `Davet kodun: ${referralCode}` : `Your invite code: ${referralCode}`;
-    const cta = tr ? "E-postami dogrula" : "Confirm my email";
+    const cta = tr ? "E-postamı doğrula" : "Confirm my email";
     const footer = tr
-      ? "Bu istegi sen baslatmadiysan bu e-postayi yok sayabilirsin."
+      ? "Bu isteği sen başlatmadıysan bu e-postayı yok sayabilirsin."
       : "If you did not request this, you can ignore this email.";
 
     return {
       text: [title, lead, position, referral, verifyUrl, footer].join("\n\n"),
       html: baseEmailHtml({
+        locale: input.locale,
         title,
         preheader: lead,
         body: `
@@ -197,11 +236,34 @@ function renderEmail(input: EnqueueInput): RenderedEmail {
     };
   }
 
+  if (input.template === "waitlist_welcome") {
+    const tr = input.locale === "tr";
+    const title = tr ? "İyi müzik, birlikte başlar." : "Great music starts together.";
+    const lead = tr
+      ? "Jamly’ye hoş geldin! E-posta adresin doğrulandı ve erken kayıt sıran ayrıldı. Müzik üreten insanlarla buluşacağın bu yolculukta yerini aldın."
+      : "Welcome to Jamly! Your email is verified and your early access spot is reserved. You are on your way to connecting with people who make music.";
+    const position = String(input.payload.queuePosition ?? "");
+    const code = String(input.payload.referralCode ?? "");
+    const url = String(input.payload.preRegisterUrl ?? preRegisterOrigin());
+    const next = tr ? "Beta davetleri dalgalar halinde gönderilecek. Sıran geldiğinde bu adrese haber vereceğiz."
+      : "Beta invitations will go out in waves. We will email you here when it is your turn.";
+    const details = [position ? (tr ? `Sıra numaran: #${position}` : `Your queue position: #${position}`) : "",
+      code ? (tr ? `Davet kodun: ${code}` : `Your invite code: ${code}`) : ""].filter(Boolean);
+    return {
+      text: [title, lead, ...details, next, url].join("\n\n"),
+      html: baseEmailHtml({ locale: input.locale, title, preheader: lead, body: `
+        <p>${escapeHtml(lead)}</p>
+        ${details.length ? `<p><strong>${details.map(escapeHtml).join("<br>")}</strong></p>` : ""}
+        <p>${escapeHtml(next)}</p>
+        <p><a class="button" href="${escapeAttribute(url)}">${tr ? "Erken kayıt sayfasına git" : "Visit early access"}</a></p>` })
+    };
+  }
+
   if (input.template === "waitlist_invite") {
     const tr = input.locale === "tr";
-    const title = tr ? "Jamly beta davetin hazir" : "Your Jamly beta invite is ready";
+    const title = tr ? "Jamly beta davetin hazır" : "Your Jamly beta invite is ready";
     const lead = tr
-      ? "On kayit sinyalin incelendi ve beta dalgasina alinmaya hazirsin."
+      ? "Ön kaydın incelendi ve bir sonraki beta dalgası için davetin hazır."
       : "Your pre-register signal has been reviewed and you are ready for a beta wave.";
     const queuePosition = String(input.payload.queuePosition ?? "");
     const referralCode = String(input.payload.referralCode ?? "");
@@ -210,12 +272,12 @@ function renderEmail(input: EnqueueInput): RenderedEmail {
     const preRegisterUrl = String(input.payload.preRegisterUrl ?? preRegisterOrigin());
     const supportEmail = String(input.payload.supportEmail ?? JAMLY_EMAILS.support);
     const next = tr
-      ? "Urun erisimi ayri admin onayi ile acilir. Bu e-posta tek basina giris izni vermez; ayni e-posta adresini koru."
+      ? "Ürün erişimi ayrı admin onayı ile açılır. Bu e-posta tek başına giriş izni vermez; aynı e-posta adresini kullanmaya devam et."
       : "Product access opens through separate admin approval. This email alone does not grant sign-in access; keep using the same email address.";
-    const cta = tr ? "On kayit durumunu ac" : "Open pre-register status";
+    const cta = tr ? "Ön kayıt durumunu aç" : "Open pre-register status";
     const usernameLine = reservedUsername
       ? tr
-        ? `Rezerve kullanici adin: @${reservedUsername}`
+        ? `Rezerve kullanıcı adın: @${reservedUsername}`
         : `Reserved username: @${reservedUsername}`
       : "";
     const inviteCodeLine = inviteCode
@@ -224,14 +286,14 @@ function renderEmail(input: EnqueueInput): RenderedEmail {
         : `Beta invite code: ${inviteCode}`
       : "";
     const footer = tr
-      ? `Sorular icin ${supportEmail} adresine yazabilirsin.`
+      ? `Soruların için ${supportEmail} adresine yazabilirsin.`
       : `For questions, contact ${supportEmail}.`;
 
     return {
       text: [
         title,
         lead,
-        queuePosition ? (tr ? `Sira numaran: #${queuePosition}` : `Queue position: #${queuePosition}`) : "",
+        queuePosition ? (tr ? `Sıra numaran: #${queuePosition}` : `Queue position: #${queuePosition}`) : "",
         referralCode ? (tr ? `Davet kodun: ${referralCode}` : `Invite code: ${referralCode}`) : "",
         inviteCodeLine,
         usernameLine,
@@ -240,12 +302,13 @@ function renderEmail(input: EnqueueInput): RenderedEmail {
         footer
       ].filter(Boolean).join("\n\n"),
       html: baseEmailHtml({
+        locale: input.locale,
         title,
         preheader: lead,
         body: `
           <p>${escapeHtml(lead)}</p>
           <p>
-            ${queuePosition ? `<strong>${escapeHtml(tr ? `Sira numaran: #${queuePosition}` : `Queue position: #${queuePosition}`)}</strong><br>` : ""}
+            ${queuePosition ? `<strong>${escapeHtml(tr ? `Sıra numaran: #${queuePosition}` : `Queue position: #${queuePosition}`)}</strong><br>` : ""}
             ${referralCode ? `${escapeHtml(tr ? `Davet kodun: ${referralCode}` : `Invite code: ${referralCode}`)}<br>` : ""}
             ${inviteCodeLine ? `${escapeHtml(inviteCodeLine)}<br>` : ""}
             ${usernameLine ? `${escapeHtml(usernameLine)}` : ""}
@@ -262,6 +325,7 @@ function renderEmail(input: EnqueueInput): RenderedEmail {
   return {
     text: fallback,
     html: baseEmailHtml({
+        locale: input.locale,
       title: input.subject,
       preheader: input.subject,
       body: `<pre>${escapeHtml(fallback)}</pre>`
@@ -269,35 +333,40 @@ function renderEmail(input: EnqueueInput): RenderedEmail {
   };
 }
 
-function baseEmailHtml(input: { title: string; preheader: string; body: string }) {
+function baseEmailHtml(input: { locale: "tr" | "en"; title: string; preheader: string; body: string }) {
+  const tr = input.locale === "tr";
+  // Inline core styles: mail clients may discard the head stylesheet.
+  const body = input.body
+    .replaceAll('<p>', '<p style="margin:0 0 22px;color:#cbd5e1;font-size:16px;line-height:1.7;">')
+    .replaceAll('<p class="muted">', '<p style="margin:24px 0 0;color:#94a3b8;font-size:13px;line-height:1.6;">')
+    .replaceAll('<strong>', '<strong style="color:#f8fafc;">')
+    .replaceAll('<a class="button"', '<a style="display:inline-block;background:#37b7f2;border:1px solid #37b7f2;border-radius:8px;padding:15px 24px;color:#071018;font-size:15px;font-weight:700;text-decoration:none;text-align:center;mso-padding-alt:15px 24px;"');
   return `<!doctype html>
-<html lang="tr">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${escapeHtml(input.title)}</title>
-    <style>
-      body { margin: 0; background: #080b12; color: #f8fafc; font-family: Arial, sans-serif; }
-      .wrap { max-width: 560px; margin: 0 auto; padding: 32px 20px; }
-      .panel { border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: #101624; padding: 28px; }
-      h1 { margin: 0 0 18px; font-size: 24px; line-height: 1.25; }
-      p { margin: 0 0 18px; color: rgba(248,250,252,.78); font-size: 15px; line-height: 1.65; }
-      strong { color: #ffffff; }
-      .button { display: inline-block; background: #7dd3fc; color: #071018; padding: 12px 18px; border-radius: 8px; font-weight: 700; text-decoration: none; }
-      .muted { color: rgba(248,250,252,.48); font-size: 13px; }
-      .preheader { display: none; max-height: 0; overflow: hidden; opacity: 0; }
-    </style>
-  </head>
-  <body>
-    <div class="preheader">${escapeHtml(input.preheader)}</div>
-    <div class="wrap">
-      <div class="panel">
-        <h1>${escapeHtml(input.title)}</h1>
-        ${input.body}
-      </div>
-    </div>
-  </body>
-</html>`;
+<html lang="${input.locale}">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">
+<title>${escapeHtml(input.title)}</title>
+<style>@media only screen and (max-width:600px){.outer{padding:24px 12px!important}.content{padding:30px 24px!important}h1{font-size:28px!important}}</style>
+</head>
+<body style="margin:0;padding:0;background:#080b12;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(input.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#080b12"><tr><td class="outer" align="center" style="padding:48px 20px;">
+<!--[if mso]><table role="presentation" width="560"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td style="padding:0 8px 28px;"><a href="${escapeAttribute(preRegisterOrigin())}" style="display:inline-block;text-decoration:none;"><img src="cid:jamly-email-wordmark" width="168" height="36" alt="Jamly" border="0" style="display:block;width:168px;max-width:100%;height:auto;border:0;"></a></td></tr>
+<tr><td height="4" bgcolor="#37b7f2" style="height:4px;background:linear-gradient(90deg,#2d8cff,#52e0db);font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td class="content" bgcolor="#101624" style="padding:40px;border:1px solid #243044;border-top:0;border-radius:0 0 16px 16px;overflow-wrap:anywhere;word-break:break-word;">
+<p style="margin:0 0 18px;color:#52e0db;font-size:11px;font-weight:bold;letter-spacing:2px;">JAMLY / EARLY ACCESS</p>
+<h1 style="margin:0 0 24px;color:#f8fafc;font-size:34px;line-height:1.2;letter-spacing:-1px;">${escapeHtml(input.title)}</h1>
+${body}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding-top:16px;border-top:1px solid #243044;color:#94a3b8;font-size:13px;line-height:1.6;">${tr ? "Bir sorunun mu var?" : "Need a hand?"} <a href="mailto:${JAMLY_EMAILS.support}" style="color:#52e0db;text-decoration:underline;">${tr ? "Bize yaz" : "Contact us"}</a></td></tr></table>
+</td></tr>
+<tr><td align="center" style="padding:24px 16px;color:#94a3b8;font-size:12px;line-height:1.7;">${tr ? "Müziğin buluşma noktası." : "Where music connects."}<br>${tr ? "Bu e-posta Jamly erken kayıt sürecinle ilgili gönderildi." : "This email relates to your Jamly early access registration."}</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table>
+</body></html>`;
 }
 
 type DeliveryResult =
@@ -305,7 +374,7 @@ type DeliveryResult =
   | { configured: true; ok: true; providerMessageId: string | null }
   | { configured: true; ok: false; error: string };
 
-async function deliverEmail(input: EnqueueInput & RenderedEmail): Promise<DeliveryResult> {
+async function deliverEmail(input: EnqueueInput): Promise<DeliveryResult> {
   const host = process.env.EMAIL_SMTP_HOST?.trim();
   const port = Number(process.env.EMAIL_SMTP_PORT?.trim() || "587");
   const user = process.env.EMAIL_SMTP_USER?.trim();
@@ -320,14 +389,7 @@ async function deliverEmail(input: EnqueueInput & RenderedEmail): Promise<Delive
       auth: { user, pass }
     });
 
-    const result = await transporter.sendMail({
-      from: emailSender(),
-      to: input.to,
-      replyTo: emailReplyTo(),
-      subject: input.subject,
-      text: input.text,
-      html: input.html
-    });
+    const result = await transporter.sendMail(await buildEmailMessage(input));
 
     return {
       configured: true,
