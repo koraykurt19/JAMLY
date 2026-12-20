@@ -7,24 +7,47 @@ services:
       args:
         NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-}
+        NEXT_PUBLIC_PRE_REGISTER_SITE_URL: ${NEXT_PUBLIC_PRE_REGISTER_SITE_URL:-}
+        GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+        JAMLY_BUILD_ID: ${JAMLY_BUILD_ID:-${JAMLY_SOURCE_REVISION:-}}
+        JAMLY_SOURCE_REVISION: ${JAMLY_SOURCE_REVISION:-}
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-}
+      NEXT_PUBLIC_PRE_REGISTER_SITE_URL: ${NEXT_PUBLIC_PRE_REGISTER_SITE_URL:-}
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      JAMLY_BUILD_ID: ${JAMLY_BUILD_ID:-${JAMLY_SOURCE_REVISION:-}}
+      JAMLY_SOURCE_REVISION: ${JAMLY_SOURCE_REVISION:-}
+      JAMLY_DEPLOYMENT: ${JAMLY_DEPLOYMENT:-self-hosted}
+      # Match existing application defaults; explicit empty lists stay empty.
+      JAMLY_MAIN_HOSTS: ${JAMLY_MAIN_HOSTS-getjamly.com,www.getjamly.com}
+      JAMLY_PRE_REGISTER_HOSTS: ${JAMLY_PRE_REGISTER_HOSTS-pre-register.getjamly.com}
+      JAMLY_BETA_ALLOWED_HANDLES: ${JAMLY_BETA_ALLOWED_HANDLES-koraykurt,hakanefe,jamlybuyer,jamlycreator}
+      PRE_REGISTER_SITE_URL: ${PRE_REGISTER_SITE_URL:-}
+      # Trusted credentials are runtime-only, never build arguments.
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      RATE_LIMIT_SALT: ${RATE_LIMIT_SALT:-}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
+      SANDBOX_PAYMENTS_ENABLED: ${SANDBOX_PAYMENTS_ENABLED:-false}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-}
+      EMAIL_REPLY_TO_ADDRESS: ${EMAIL_REPLY_TO_ADDRESS:-}
+      EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
+      EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
+      EMAIL_SMTP_SECURE: ${EMAIL_SMTP_SECURE:-}
+      EMAIL_SMTP_USER: ${EMAIL_SMTP_USER:-}
+      EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
+      EMAIL_SUPPRESSED_RECIPIENT_DOMAINS: ${EMAIL_SUPPRESSED_RECIPIENT_DOMAINS-example.com,example.net,example.org,invalid.test,test}
     ports:
-      - "${APP_PORT:-3000}:3000"
+      - "${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:-3000}:3000"
     restart: unless-stopped
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "node -e \"require('http').get('http://127.0.0.1:3000/', (response) => process.exit(response.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))\""
-        ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
+    stop_grace_period: 30s
+    # Inherit the image's bounded /api/health liveness check.
     networks:
       - jamly-network
     volumes:
