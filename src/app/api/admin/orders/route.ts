@@ -1,7 +1,7 @@
 import {
   adminErrorResponse,
   noStoreHeaders,
-  requireAdmin,
+  requireCapability,
   sanitizeSearch
 } from "@/lib/server/admin";
 
@@ -12,7 +12,7 @@ type OrderStatus = (typeof orderStatuses)[number];
 
 export async function GET(request: Request) {
   try {
-    const { client } = await requireAdmin(request);
+    const { client } = await requireCapability(request, "order.manage");
     const url = new URL(request.url);
     const search = sanitizeSearch(url.searchParams.get("q"));
     const status = url.searchParams.get("status")?.trim() ?? "";

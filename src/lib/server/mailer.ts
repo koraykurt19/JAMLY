@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import nodemailer from "nodemailer";
-import { createServiceClient } from "@/lib/server/rate-limit";
 import { createServiceRoleClient } from "@/lib/server/supabase-service";
 import { JAMLY_EMAILS } from "@/lib/jamly-contacts";
 
@@ -58,7 +57,7 @@ export function emailReplyTo() {
 }
 
 export async function enqueueEmail(input: EnqueueInput) {
-  const client = createServiceClient();
+  const client = createServiceRoleClient();
 
   if (!client) {
     logRenderedEmail(input);

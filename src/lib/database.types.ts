@@ -6,7 +6,7 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-/** Shape returned by the `get_admin_overview_v2` RPC. */
+/** Capability-restricted sections are omitted by `get_admin_overview_v2`. */
 export type AdminOverviewV2 = {
   users: {
     total: number;
@@ -18,7 +18,7 @@ export type AdminOverviewV2 = {
     new_7d: number;
     new_30d: number;
   };
-  waitlist: {
+  waitlist?: {
     total: number;
     verified: number;
     invited: number;
@@ -34,14 +34,14 @@ export type AdminOverviewV2 = {
     cancelled: number;
     awaiting_payment: number;
   };
-  finance: { gmv: number; gmv_30d: number; refunded: number; disputed: number };
+  finance?: { gmv: number; gmv_30d: number; refunded: number; disputed: number };
   moderation: {
-    reports_open: number;
-    reports_urgent: number;
-    tickets_open: number;
-    badges_awarded: number;
+    reports_open?: number;
+    reports_urgent?: number;
+    tickets_open?: number;
+    badges_awarded?: number;
   };
-  admins: { total: number; super_admins: number };
+  admins?: { total: number; super_admins: number };
   generated_at: string;
 };
 
@@ -370,6 +370,50 @@ export type Database = {
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["admin_accounts"]["Insert"]>;
+        Relationships: [];
+      };
+      commerce_listing_details: {
+        Row: {
+          listing_id: string;
+          kind: "product" | "service";
+          category: string;
+          status: "draft" | "published" | "archived";
+          details: Json;
+          updated_at: string;
+        };
+        Insert: {
+          listing_id: string;
+          kind: "product" | "service";
+          category: string;
+          status?: "draft" | "published" | "archived";
+          details?: Json;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["commerce_listing_details"]["Insert"]>;
+        Relationships: [];
+      };
+      listing_reviews: {
+        Row: {
+          id: string;
+          listing_id: string;
+          order_id: string;
+          reviewer_id: string;
+          rating: number;
+          body: string;
+          is_published: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          listing_id: string;
+          order_id: string;
+          reviewer_id: string;
+          rating: number;
+          body: string;
+          is_published?: boolean;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["listing_reviews"]["Insert"]>;
         Relationships: [];
       };
       listings: {
@@ -818,12 +862,67 @@ export type Database = {
         Relationships: [];
       };
     };
-    Views: Record<string, never>;
+    Views: {
+      music_commerce_catalog: {
+        Row: {
+          id: string;
+          creator_id: string;
+          title: string;
+          genre: string;
+          bpm: number | null;
+          price: number;
+          created_at: string;
+          kind: string;
+          category: string;
+          status: string;
+          creator_handle: string;
+          creator_name: string;
+          creator_avatar_url: string | null;
+          creator_location: string;
+          description: string;
+          search_document: string;
+          base: Json;
+          commerce: Json;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
+      search_music_marketplace: {
+        Args: { p_filters?: Json; p_page?: number; p_page_size?: number };
+        Returns: Json;
+      };
+      save_commerce_listing: {
+        Args: { p_listing_id: string; p_listing: Json; p_commerce: Json };
+        Returns: string;
+      };
+      set_commerce_listing_status: {
+        Args: { p_listing_id: string; p_status: string };
+        Returns: undefined;
+      };
+      purchase_commerce_product: {
+        Args: {
+          p_listing_id: string;
+          p_package_id?: string | null;
+          p_accepted_terms?: boolean;
+          p_expected_buyer?: string | null;
+        };
+        Returns: string;
+      };
+      get_commerce_order_delivery: { Args: { p_order_id: string }; Returns: string };
+      submit_listing_review: {
+        Args: { p_order_id: string; p_rating: number; p_body: string };
+        Returns: undefined;
+      };
+      commerce_review_eligibility: {
+        Args: { p_listing_id: string };
+        Returns: { order_id: string; listing_title: string }[];
+      };
       admin_set_profile_status: {
         Args: {
           p_profile_id: string;
           p_status: Database["public"]["Enums"]["account_status"];
+          p_reason?: string | null;
         };
         Returns: undefined;
       };

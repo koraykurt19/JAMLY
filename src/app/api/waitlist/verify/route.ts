@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import {
   consumeRateLimit,
-  createServiceClient,
   identityFromRequest,
   rateLimitResponse,
   rateLimitRules
 } from "@/lib/server/rate-limit";
+import { createServiceRoleClient } from "@/lib/server/supabase-service";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const client = createServiceClient();
+  const client = createServiceRoleClient();
   if (!client) {
     return Response.json(
       { error: "not_configured", message: "Verification is unavailable in this environment." },

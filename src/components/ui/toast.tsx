@@ -1,9 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
 import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { cn } from "@/lib/format";
+import { useI18n } from "@/components/language-provider";
 
 type ToastTone = "success" | "error" | "info";
 
@@ -31,6 +40,7 @@ const toneIcon: Record<ToastTone, ReactNode> = {
 const DISMISS_AFTER_MS = 5000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { language } = useI18n();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
   const timers = useRef(new Map<number, number>());
@@ -48,7 +58,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (toast: Omit<Toast, "id">) => {
       const id = nextId.current++;
       setToasts((current) => [...current.slice(-3), { ...toast, id }]);
-      timers.current.set(id, window.setTimeout(() => dismiss(id), DISMISS_AFTER_MS));
+      timers.current.set(
+        id,
+        window.setTimeout(() => dismiss(id), DISMISS_AFTER_MS)
+      );
     },
     [dismiss]
   );
@@ -76,7 +89,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="false"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-[120] flex flex-col items-center gap-2 p-4 sm:inset-x-auto sm:right-0 sm:items-end"
+        className="pointer-events-none fixed inset-x-0 top-20 z-[120] flex flex-col items-center gap-2 p-4 sm:inset-x-auto sm:right-0 sm:items-end"
       >
         {toasts.map((toast) => (
           <div
@@ -91,14 +104,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-white">{toast.title}</p>
               {toast.description ? (
-                <p className="mt-0.5 text-[13px] leading-5 text-white/64">{toast.description}</p>
+                <p className="mt-0.5 text-[13px] leading-5 text-content-secondary">
+                  {toast.description}
+                </p>
               ) : null}
             </div>
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
-              aria-label="Bildirimi kapat"
-              className="focus-ring -mr-1 shrink-0 rounded p-1 text-white/44 transition hover:text-white"
+              aria-label={language === "tr" ? "Bildirimi kapat" : "Dismiss notification"}
+              className="focus-ring -mr-2 -mt-2 flex size-11 shrink-0 items-center justify-center rounded-md text-content-secondary transition hover:bg-white/8 hover:text-white"
             >
               <X size={15} />
             </button>

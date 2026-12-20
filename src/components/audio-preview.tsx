@@ -5,11 +5,9 @@ import type { ChangeEvent, PointerEvent } from "react";
 import { useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/format";
 import { useI18n } from "@/components/language-provider";
-import {
-  useAudioPlayer,
-  type AudioPlayerTrack
-} from "@/components/audio-player-provider";
+import { useAudioPlayer, type AudioPlayerTrack } from "@/components/audio-player-provider";
 import type { AudioMarker } from "@/lib/types";
+import { useAudioWaveform } from "@/lib/use-audio-waveform";
 
 type AudioPreviewProps = {
   src: string;
@@ -35,6 +33,7 @@ export function AudioPreview({
   const isPlaying = isActive && player.isPlaying;
   const currentTime = isActive ? player.currentTime : 0;
   const duration = isActive ? player.duration : 0;
+  const peaks = useAudioWaveform(src, isActive, duration);
   const error = isActive ? player.error : null;
   const visibleTime = scrubTime ?? currentTime;
   const progress = useMemo(
@@ -132,7 +131,32 @@ export function AudioPreview({
                 className="absolute inset-y-[7px] left-0 rounded-full bg-gradient-to-r from-jam-mint/28 to-jam-blue/22"
                 style={{ width: `${progress}%` }}
               />
-              <div className="waveform absolute inset-x-0 top-1/2 h-5 -translate-y-1/2 opacity-70 transition group-hover:opacity-95" />
+              {peaks ? (
+                <svg
+                  viewBox="0 0 128 40"
+                  preserveAspectRatio="none"
+                  aria-hidden
+                  className="absolute inset-0 h-full w-full"
+                  data-waveform="decoded"
+                >
+                  {peaks.map((height, index) => (
+                    <line
+                      key={index}
+                      x1={index * 2 + 1}
+                      x2={index * 2 + 1}
+                      y1={20 - height * 18}
+                      y2={20 + height * 18}
+                      stroke="rgba(255,255,255,0.55)"
+                      strokeWidth="1"
+                    />
+                  ))}
+                </svg>
+              ) : (
+                <div
+                  className="absolute inset-x-0 top-1/2 h-px bg-white/30"
+                  data-waveform="timeline"
+                />
+              )}
               <div
                 className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/30 bg-white shadow-[0_0_0_4px_rgba(255,255,255,0.12)] transition group-hover:scale-110"
                 style={{ left: `${progress}%` }}
@@ -149,11 +173,7 @@ export function AudioPreview({
               onPointerUp={finishScrub}
               onPointerCancel={finishScrub}
               className="audio-scrubber absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              aria-label={
-                language === "tr"
-                  ? `${title} zaman çizelgesi`
-                  : `${title} timeline`
-              }
+              aria-label={language === "tr" ? `${title} zaman çizelgesi` : `${title} timeline`}
             />
           </div>
 

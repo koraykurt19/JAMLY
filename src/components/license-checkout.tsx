@@ -14,7 +14,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import type { ElementType } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/language-provider";
 import { SandboxPaymentPanel } from "@/components/sandbox-payment-panel";
 import {
@@ -26,15 +26,13 @@ import {
   licenseLegalNotice
 } from "@/lib/beat-licenses";
 import { currency } from "@/lib/format";
-import {
-  getSupabaseBrowserClient,
-  isSupabaseConfigured,
-  isSupabaseRecoverableError
-} from "@/lib/supabase";
-import { getCurrentProfile, purchaseBeatLicense } from "@/lib/supabase-data";
+import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
+import { purchaseBeatLicense } from "@/lib/supabase-data";
 import type { BeatLicenseTier, Listing } from "@/lib/types";
+import { useCurrentAccount } from "@/lib/use-current-account";
 
-type AccountState = "checking" | "demo" | "signed-out" | "ready" | "own-listing";
+type AccountState =
+  "checking" | "demo" | "signed-out" | "ready" | "own-listing" | "restricted" | "error";
 type PurchaseState = "idle" | "loading" | "order-created" | "success" | "error";
 
 const tierIcons: Record<BeatLicenseTier, ElementType> = {
@@ -44,54 +42,78 @@ const tierIcons: Record<BeatLicenseTier, ElementType> = {
 };
 
 export function LicenseCheckout({ listing }: { listing: Listing }) {
+  const account = useCurrentAccount();
+  const live = isSupabaseConfigured() && isUuid(listing.id);
+  const buyerId = account.state.status === "signed-in" ? account.state.profile.id : null;
+  const accountState: AccountState = !live
+    ? "demo"
+    : account.state.status === "loading"
+      ? "checking"
+      : account.state.status === "signed-out"
+        ? "signed-out"
+        : account.state.status !== "signed-in"
+          ? "error"
+          : account.state.profile.accountStatus !== "active"
+            ? "restricted"
+            : buyerId === listing.creatorId
+              ? "own-listing"
+              : "ready";
+
+  // A different identity or permission state gets a fresh checkout, including
+  // fresh payment controls. Pending work from the departing checkout is retired.
+  return (
+    <SessionLicenseCheckout
+      key={`${listing.id}:${accountState}:${live ? buyerId : "demo"}`}
+      listing={listing}
+      accountState={accountState}
+      buyerId={buyerId}
+      onRetry={() => void account.refresh()}
+    />
+  );
+}
+
+function SessionLicenseCheckout({
+  listing,
+  accountState,
+  buyerId,
+  onRetry
+}: {
+  listing: Listing;
+  accountState: AccountState;
+  buyerId: string | null;
+  onRetry: () => void;
+}) {
   const router = useRouter();
   const { currencyCode, language, t, usdTryRate } = useI18n();
   const [selectedTier, setSelectedTier] = useState<BeatLicenseTier>("nonExclusive");
-  const [accountState, setAccountState] = useState<AccountState>(() =>
-    isSupabaseConfigured() && isUuid(listing.id) ? "checking" : "demo"
-  );
   const [purchaseState, setPurchaseState] = useState<PurchaseState>("idle");
   const [message, setMessage] = useState("");
   const [orderId, setOrderId] = useState<string | null>(null);
+  const mounted = useRef(false);
+  const operation = useRef(0);
+  const purchasePending = useRef(false);
 
-  const available =
-    isBeatLicenseListing(listing) && listing.isActive && !listing.exclusiveSold;
+  const available = isBeatLicenseListing(listing) && listing.isActive && !listing.exclusiveSold;
   const selectedCopy = getBeatLicenseCopy(selectedTier, language);
   const selectedPrice = getBeatLicensePrice(listing, selectedTier);
 
   useEffect(() => {
-    const client = getSupabaseBrowserClient();
-    if (!client || !isUuid(listing.id)) return;
-
-    let active = true;
-    getCurrentProfile(client)
-      .then(({ user }) => {
-        if (!active) return;
-        if (!user) {
-          setAccountState("signed-out");
-        } else if (user.id === listing.creatorId) {
-          setAccountState("own-listing");
-        } else {
-          setAccountState("ready");
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        if (isSupabaseRecoverableError(error)) {
-          setAccountState("demo");
-          return;
-        }
-        setAccountState("signed-out");
-        setMessage(error instanceof Error ? error.message : t("unknownError"));
-      });
-
+    mounted.current = true;
     return () => {
-      active = false;
+      mounted.current = false;
+      operation.current += 1;
     };
-  }, [listing.creatorId, listing.id, t]);
+  }, []);
 
   async function completePurchase() {
-    if (!available || purchaseState === "loading") return;
+    if (
+      !mounted.current ||
+      !available ||
+      purchasePending.current ||
+      purchaseState === "order-created" ||
+      purchaseState === "success"
+    )
+      return;
 
     if (accountState === "demo") {
       setPurchaseState("success");
@@ -99,7 +121,7 @@ export function LicenseCheckout({ listing }: { listing: Listing }) {
       return;
     }
 
-    if (accountState !== "ready") return;
+    if (accountState !== "ready" || !buyerId) return;
 
     const client = getSupabaseBrowserClient();
     if (!client || !isUuid(listing.id)) {
@@ -108,29 +130,37 @@ export function LicenseCheckout({ listing }: { listing: Listing }) {
       return;
     }
 
+    const generation = ++operation.current;
+    const isCurrent = () => mounted.current && operation.current === generation;
+    purchasePending.current = true;
     setPurchaseState("loading");
     setMessage("");
     try {
-      const createdOrderId = await purchaseBeatLicense(
-        client,
-        listing.id,
-        selectedTier,
-        buildLicenseSnapshot(listing, selectedTier)
-      );
+      // Verify the actor again at the mutation boundary. The RPC also checks
+      // expectedBuyerId, covering a session change after this auth request.
+      const { data, error } = await client.auth.getUser();
+      if (!isCurrent()) return;
+      if (error || data.user?.id !== buyerId) throw new Error(t("livePurchaseRequiresAuth"));
+      const createdOrderId = await purchaseBeatLicense(client, listing.id, selectedTier, {
+        ...buildLicenseSnapshot(listing, selectedTier),
+        expectedBuyerId: buyerId
+      });
+      if (!isCurrent()) return;
       setOrderId(createdOrderId);
       setPurchaseState("order-created");
       setMessage(t("licensePurchaseRecorded"));
       router.prefetch(`/orders/${createdOrderId}`);
     } catch (error) {
+      if (!isCurrent()) return;
       // Never report a purchase as successful because of a runtime error. Demo
       // mode is decided up front by configuration; a transient network or JWT
       // failure here means no order exists and the buyer must be told so.
       setPurchaseState("error");
       setMessage(
-        `${t("purchaseFailed")}: ${
-          error instanceof Error ? error.message : t("unknownError")
-        }`
+        `${t("purchaseFailed")}: ${error instanceof Error ? error.message : t("unknownError")}`
       );
+    } finally {
+      if (isCurrent()) purchasePending.current = false;
     }
   }
 
@@ -164,9 +194,7 @@ export function LicenseCheckout({ listing }: { listing: Listing }) {
                 {listing.exclusiveSold ? t("exclusiveSoldTitle") : t("checkoutUnavailable")}
               </h2>
               {listing.exclusiveSold ? (
-                <p className="mt-2 text-sm leading-6 text-white/58">
-                  {t("exclusiveSoldCopy")}
-                </p>
+                <p className="mt-2 text-sm leading-6 text-white/58">{t("exclusiveSoldCopy")}</p>
               ) : null}
             </div>
           ) : null}
@@ -183,6 +211,7 @@ export function LicenseCheckout({ listing }: { listing: Listing }) {
                 selected={selectedTier === tier}
                 disabled={
                   !available ||
+                  purchaseState === "loading" ||
                   purchaseState === "order-created" ||
                   purchaseState === "success"
                 }
@@ -249,16 +278,16 @@ export function LicenseCheckout({ listing }: { listing: Listing }) {
             available={available}
             orderId={orderId}
             onPaid={() => {
+              if (!mounted.current || accountState !== "ready") return;
               setPurchaseState("success");
               setMessage("");
             }}
             onPurchase={completePurchase}
+            onRetry={onRetry}
           />
 
           {selectedTier === "exclusive" && available ? (
-            <p className="mt-3 text-xs leading-5 text-jam-gold">
-              {t("exclusiveRemovesListing")}
-            </p>
+            <p className="mt-3 text-xs leading-5 text-jam-gold">{t("exclusiveRemovesListing")}</p>
           ) : null}
           {message ? (
             <p
@@ -357,7 +386,8 @@ function CheckoutAction({
   available,
   orderId,
   onPaid,
-  onPurchase
+  onPurchase,
+  onRetry
 }: {
   accountState: AccountState;
   purchaseState: PurchaseState;
@@ -365,8 +395,9 @@ function CheckoutAction({
   orderId: string | null;
   onPaid: () => void;
   onPurchase: () => void;
+  onRetry: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   if (orderId && purchaseState === "success") {
     return (
@@ -393,15 +424,42 @@ function CheckoutAction({
           <LockKeyhole size={17} />
           {t("navSignIn")}
         </Link>
-        <p className="mt-3 text-xs leading-5 text-white/46">
-          {t("livePurchaseRequiresAuth")}
-        </p>
+        <p className="mt-3 text-xs leading-5 text-white/46">{t("livePurchaseRequiresAuth")}</p>
       </div>
     );
   }
 
   if (accountState === "own-listing") {
     return <p className="mt-5 text-sm leading-6 text-jam-gold">{t("ownListingPurchaseBlocked")}</p>;
+  }
+
+  if (accountState === "restricted") {
+    return (
+      <p className="mt-5 text-sm leading-6 text-jam-gold" role="status">
+        {language === "tr"
+          ? "Bu hesap şu anda satın alma yapamaz."
+          : "This account cannot make purchases at the moment."}
+      </p>
+    );
+  }
+
+  if (accountState === "error") {
+    return (
+      <div className="mt-5">
+        <p className="text-sm leading-6 text-red-300" role="alert">
+          {language === "tr"
+            ? "Hesap durumu doğrulanamadı. Lütfen tekrar deneyin."
+            : "Account status could not be verified. Please retry."}
+        </p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="focus-ring mt-3 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-jam-blue"
+        >
+          {language === "tr" ? "Tekrar dene" : "Retry"}
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -432,7 +490,5 @@ function CheckoutAction({
 }
 
 function isUuid(value: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value
-  );
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }

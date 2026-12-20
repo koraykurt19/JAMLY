@@ -1,4 +1,4 @@
-import type { Database } from "@/lib/database.types";
+import type { Database, Json } from "@/lib/database.types";
 import {
   fetchConversationMessages,
   findOrCreateOrderConversation,
@@ -19,6 +19,7 @@ import type {
 } from "@/lib/types";
 import { socialLinksFromRecord } from "@/lib/social-links";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { enrichCommerceListings } from "@/lib/commerce-data";
 
 type SupabaseClient = ReturnType<typeof getSupabaseBrowserClient>;
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
@@ -37,6 +38,7 @@ const profileCache = new Map<
 >();
 
 export type OrderSummary = OrderRequest & {
+  licenseSnapshot?: Json | null;
   buyerId: string;
   creatorId: string;
   brief: string;
@@ -445,11 +447,11 @@ export async function createLicenseDownloadUrl(
   return data.signedUrl;
 }
 
-async function hydrateListings(client: SupabaseClient, rows: ListingRow[]) {
+export async function hydrateListings(client: SupabaseClient, rows: ListingRow[]) {
   assertClient(client);
   const profiles = await fetchProfiles(client, rows.map((row) => row.creator_id));
   const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
-  return rows.map((row) => mapListing(row, profileMap.get(row.creator_id)));
+  return enrichCommerceListings(client, rows.map((row) => mapListing(row, profileMap.get(row.creator_id))));
 }
 
 async function hydrateOrders(client: SupabaseClient, rows: OrderRow[]) {
@@ -475,6 +477,7 @@ async function hydrateOrders(client: SupabaseClient, rows: OrderRow[]) {
       price: Number(row.license_price ?? row.budget ?? listing?.price ?? 0),
       licenseTier: fromDatabaseLicenseTier(row.license_tier),
       licenseTermsVersion: row.license_terms_version,
+      licenseSnapshot: row.license_snapshot,
       paymentStatus: row.payment_status,
       currency: row.currency === "TRY" ? "TRY" : "USD",
       status: mapOrderStatus(row.status),

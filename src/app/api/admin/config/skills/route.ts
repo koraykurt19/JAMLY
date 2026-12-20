@@ -1,14 +1,14 @@
 import {
   adminErrorResponse,
   noStoreHeaders,
-  requireAdmin
+  requireCapability
 } from "@/lib/server/admin";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const { client } = await requireAdmin(request);
+    const { client } = await requireCapability(request, "config.manage");
     const { data, error } = await client
       .from("platform_skills")
       .select("id, slug, category_key, label, synonyms, is_active, sort_order, created_at")

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect } from "react";
 import {
   BookmarkCheck,
   GitCompareArrows,
@@ -33,6 +34,18 @@ export default function BuyerDashboardPage() {
   const dashboard = useDashboardData("buyer");
   const savedSearches = useSavedSearches();
 
+  useEffect(() => {
+    if (dashboard.state.status !== "ready") return;
+
+    // Cold navigation can reach the hash before the dashboard sections mount.
+    const frame = window.requestAnimationFrame(() => {
+      const hash = window.location.hash;
+      if (hash !== "#orders" && hash !== "#favorites") return;
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dashboard.state.status]);
+
   if (dashboard.state.status !== "ready") {
     return (
       <DashboardState
@@ -44,10 +57,10 @@ export default function BuyerDashboardPage() {
   }
 
   const buyerOrders = dashboard.state.orders.map((order) => localizeOrder(order, language));
-  const localizedListings = dashboard.state.listings.map((listing) => localizeListing(listing, language));
-  const savedListings = localizedListings.filter((listing) =>
-    shortlist.ids.includes(listing.id)
+  const localizedListings = dashboard.state.listings.map((listing) =>
+    localizeListing(listing, language)
   );
+  const savedListings = localizedListings.filter((listing) => shortlist.ids.includes(listing.id));
   const creatorsToWatch = Array.from(
     new Map(localizedListings.map((listing) => [listing.creatorId, listing])).values()
   ).slice(0, 4);
@@ -77,26 +90,57 @@ export default function BuyerDashboardPage() {
       </p>
 
       <div className="mt-10 grid gap-4 md:grid-cols-4">
-        <StatCard label={t("openRequests")} value={buyerOrders.length.toString()} detail={t("demoOrderFlow")} />
-        <StatCard label={t("savedListings")} value={savedListings.length.toString()} detail={t("readyCompare")} />
-        <StatCard label={t("savedSearches")} value={savedSearches.searches.length.toString()} detail={t("jamMatchTitle")} />
-        <StatCard label={t("pendingReplies")} value={pendingReplies.toString()} detail={t("avgResponse")} />
+        <StatCard
+          label={t("openRequests")}
+          value={buyerOrders.length.toString()}
+          detail={t("demoOrderFlow")}
+        />
+        <StatCard
+          label={t("savedListings")}
+          value={savedListings.length.toString()}
+          detail={t("readyCompare")}
+        />
+        <StatCard
+          label={t("savedSearches")}
+          value={savedSearches.searches.length.toString()}
+          detail={t("jamMatchTitle")}
+        />
+        <StatCard
+          label={t("pendingReplies")}
+          value={pendingReplies.toString()}
+          detail={t("avgResponse")}
+        />
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-4">
-        <StatCard label={t("avgResponse")} value={language === "tr" ? "2 saat" : "2 hours"} detail={t("premiumStandard")} />
-        <StatCard label={t("sentBriefs")} value={buyerOrders.length.toString()} detail={t("briefBuilderTitle")} />
+        <StatCard
+          label={t("avgResponse")}
+          value={language === "tr" ? "2 saat" : "2 hours"}
+          detail={t("premiumStandard")}
+        />
+        <StatCard
+          label={t("sentBriefs")}
+          value={buyerOrders.length.toString()}
+          detail={t("briefBuilderTitle")}
+        />
         <StatCard
           label={t("spendPreview")}
           value={currency(spendPreview, language, currencyCode, usdTryRate)}
           detail={t("noRealPayment")}
         />
-        <StatCard label={t("compareQueue")} value={savedListings.length.toString()} detail={t("buyerComparison")} />
+        <StatCard
+          label={t("compareQueue")}
+          value={savedListings.length.toString()}
+          detail={t("buyerComparison")}
+        />
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[0.92fr_1.08fr]">
         <div className="space-y-6">
-          <div className="rounded-lg border border-white/10 bg-white/[0.045]">
+          <div
+            id="orders"
+            className="scroll-mt-24 rounded-lg border border-white/10 bg-white/[0.045]"
+          >
             <div className="flex items-center justify-between border-b border-white/10 p-5">
               <div>
                 <h2 className="text-xl font-semibold text-white">{t("orderRequests")}</h2>
@@ -105,37 +149,39 @@ export default function BuyerDashboardPage() {
               <PackageCheck size={20} className="text-jam-mint" />
             </div>
             <div className="divide-y divide-white/8">
-              {buyerOrders.length > 0 ? buyerOrders.map((order) => (
-                <Link
-                  key={order.id}
-                  href={isDemo ? `/listing/${order.listingId}` : `/orders/${order.id}`}
-                  className="block p-5 transition hover:bg-white/[0.035]"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="font-semibold text-white">{order.listingTitle}</p>
-                      {order.licenseTier !== "service" ? (
-                        <p className="mt-1 text-xs font-semibold text-jam-blue">
-                          {getBeatLicenseCopy(order.licenseTier, language).name}
+              {buyerOrders.length > 0 ? (
+                buyerOrders.map((order) => (
+                  <Link
+                    key={order.id}
+                    href={isDemo ? `/listing/${order.listingId}` : `/orders/${order.id}`}
+                    className="block p-5 transition hover:bg-white/[0.035]"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="font-semibold text-white">{order.listingTitle}</p>
+                        {order.licenseTier !== "service" ? (
+                          <p className="mt-1 text-xs font-semibold text-jam-blue">
+                            {getBeatLicenseCopy(order.licenseTier, language).name}
+                          </p>
+                        ) : null}
+                        <p className="mt-1 text-sm text-white/50">
+                          {t("creatorLabel")}: {order.creatorName} /{" "}
+                          {shortDate(order.createdAt, language)}
                         </p>
-                      ) : null}
-                      <p className="mt-1 text-sm text-white/50">
-                        {t("creatorLabel")}: {order.creatorName} /{" "}
-                        {shortDate(order.createdAt, language)}
-                      </p>
+                      </div>
+                      <span className="rounded-full border border-white/10 px-3 py-1 text-xs font-semibold text-white/62">
+                        {orderStatusLabel(order.status, language)}
+                      </span>
                     </div>
-                    <span className="rounded-full border border-white/10 px-3 py-1 text-xs font-semibold text-white/62">
-                      {orderStatusLabel(order.status, language)}
-                    </span>
-                  </div>
-                  <div className="mt-4 flex items-center justify-between text-sm text-white/50">
-                    <span>{t("budgetIntent")}</span>
-                    <span className="font-semibold text-white">
-                      {currency(order.price, language, currencyCode, usdTryRate)}
-                    </span>
-                  </div>
-                </Link>
-              )) : (
+                    <div className="mt-4 flex items-center justify-between text-sm text-white/50">
+                      <span>{t("budgetIntent")}</span>
+                      <span className="font-semibold text-white">
+                        {currency(order.price, language, currencyCode, usdTryRate)}
+                      </span>
+                    </div>
+                  </Link>
+                ))
+              ) : (
                 <div className="p-6 text-center">
                   <p className="font-semibold text-white">{t("noOrderRequests")}</p>
                   <p className="mt-2 text-sm leading-6 text-white/48">{t("noOrderRequestsCopy")}</p>
@@ -148,7 +194,10 @@ export default function BuyerDashboardPage() {
         </div>
 
         <div className="space-y-6">
-          <div className="rounded-lg border border-white/10 bg-white/[0.045]">
+          <div
+            id="favorites"
+            className="scroll-mt-24 rounded-lg border border-white/10 bg-white/[0.045]"
+          >
             <div className="flex items-center justify-between border-b border-white/10 p-5">
               <div>
                 <h2 className="text-xl font-semibold text-white">{t("savedListingsTitle")}</h2>
@@ -259,7 +308,9 @@ export default function BuyerDashboardPage() {
             <div className="rounded-lg border border-white/10 bg-white/[0.045] p-5">
               <BookmarkCheck size={20} className="text-jam-mint" />
               <p className="mt-3 text-sm font-semibold text-white">{t("savedSearches")}</p>
-              <p className="mt-1 text-2xl font-semibold text-white">{savedSearches.searches.length}</p>
+              <p className="mt-1 text-2xl font-semibold text-white">
+                {savedSearches.searches.length}
+              </p>
             </div>
             <div className="rounded-lg border border-white/10 bg-white/[0.045] p-5">
               <MessageCircle size={20} className="text-jam-blue" />

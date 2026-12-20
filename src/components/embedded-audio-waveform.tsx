@@ -2,12 +2,14 @@
 
 import { Pause, Play } from "lucide-react";
 import type { ChangeEvent, PointerEvent } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useI18n } from "@/components/language-provider";
+import { useAudioWaveform } from "@/lib/use-audio-waveform";
 
 type EmbeddedAudioWaveformProps = {
   title: string;
   seed: string;
+  src?: string;
   currentTime: number;
   duration: number;
   isActive: boolean;
@@ -20,6 +22,7 @@ type EmbeddedAudioWaveformProps = {
 export function EmbeddedAudioWaveform({
   title,
   seed,
+  src = "",
   currentTime,
   duration,
   isActive,
@@ -29,7 +32,7 @@ export function EmbeddedAudioWaveform({
   onSeek
 }: EmbeddedAudioWaveformProps) {
   const { language } = useI18n();
-  const bars = useMemo(() => createWaveformBars(seed, 42), [seed]);
+  const bars = useAudioWaveform(src, isActive, duration);
   const scrubbingRef = useRef(false);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const visibleTime = scrubTime ?? currentTime;
@@ -66,7 +69,7 @@ export function EmbeddedAudioWaveform({
         type="button"
         onClick={onToggle}
         disabled={disabled}
-        className="focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-black transition hover:bg-jam-mint disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/30"
+        className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-black transition-colors hover:bg-jam-mint disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/30"
         aria-label={
           disabled
             ? language === "tr"
@@ -81,16 +84,37 @@ export function EmbeddedAudioWaveform({
       </button>
 
       <div className="relative flex h-10 min-w-0 flex-1 items-center gap-[3px] overflow-hidden rounded-md">
-        <div className="pointer-events-none flex h-full w-full items-center gap-[3px]" aria-hidden="true">
-          {bars.map((height, index) => (
-            <span
-              key={`${seed}-${index}`}
-              className={`min-w-0 flex-1 rounded-full transition-colors duration-150 ${
-                index / bars.length <= progress ? "bg-jam-mint" : "bg-white/20"
-              }`}
-              style={{ height: `${height}%` }}
-            />
-          ))}
+        <div
+          className="pointer-events-none flex h-full w-full items-center gap-[3px]"
+          aria-hidden="true"
+        >
+          {bars ? (
+            <svg
+              viewBox="0 0 128 40"
+              preserveAspectRatio="none"
+              className="h-full w-full"
+              data-waveform="decoded"
+              aria-label={language === "tr" ? "Ses dalga biçimi" : "Audio waveform"}
+            >
+              {bars.map((height, index) => (
+                <line
+                  key={`${seed}-${index}`}
+                  x1={index * 2 + 1}
+                  x2={index * 2 + 1}
+                  y1={20 - height * 18}
+                  y2={20 + height * 18}
+                  stroke={
+                    index / bars.length <= progress
+                      ? "rgb(var(--c-mint))"
+                      : "rgba(255,255,255,0.35)"
+                  }
+                  strokeWidth="1"
+                />
+              ))}
+            </svg>
+          ) : (
+            <div className="h-px w-full bg-white/25" data-waveform="timeline" />
+          )}
         </div>
         <input
           type="range"
@@ -108,7 +132,7 @@ export function EmbeddedAudioWaveform({
         />
       </div>
 
-      <span className="w-[4.75rem] shrink-0 text-right text-[11px] font-medium tabular-nums text-white/46">
+      <span className="w-[4.75rem] shrink-0 text-right text-[11px] font-medium tabular-nums text-content-secondary">
         {isActive && duration > 0
           ? `${formatTime(visibleTime)} / ${formatTime(duration)}`
           : language === "tr"
@@ -117,20 +141,6 @@ export function EmbeddedAudioWaveform({
       </span>
     </div>
   );
-}
-
-function createWaveformBars(seed: string, count: number) {
-  let state = Array.from(seed).reduce(
-    (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
-    2166136261
-  );
-
-  return Array.from({ length: count }, (_, index) => {
-    state = (state * 1664525 + 1013904223 + index) >>> 0;
-    const randomHeight = 24 + (state % 70);
-    const envelope = Math.sin(((index + 1) / (count + 1)) * Math.PI);
-    return Math.round(Math.max(18, randomHeight * (0.68 + envelope * 0.32)));
-  });
 }
 
 function formatTime(seconds: number) {

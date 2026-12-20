@@ -15,6 +15,7 @@ export type SavedSearch = {
   useCase: string;
   maxPrice: string;
   createdAt: string;
+  commerceQuery?: string;
 };
 
 export function useSavedSearches() {
@@ -49,7 +50,8 @@ export function useSavedSearches() {
           item.genre === search.genre &&
           item.mood === search.mood &&
           item.useCase === search.useCase &&
-          item.maxPrice === search.maxPrice
+          item.maxPrice === search.maxPrice &&
+          item.commerceQuery === search.commerceQuery
         )
     );
     const next = [nextSearch, ...withoutDuplicate].slice(0, 12);

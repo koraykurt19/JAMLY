@@ -1,4 +1,5 @@
 import type { ElementType, ReactNode } from "react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/format";
 
 /**
@@ -18,11 +19,7 @@ export function Card({
 }) {
   return (
     <Tag
-      className={cn(
-        "rounded-lg border border-white/8 bg-jam-surface/72",
-        padded && "p-5",
-        className
-      )}
+      className={cn("rounded-lg border border-white/10 bg-jam-surface", padded && "p-5", className)}
     >
       {children}
     </Tag>
@@ -45,7 +42,7 @@ export function CardHeader({
       <div className="min-w-0">
         <h2 className="text-base font-semibold text-white">{title}</h2>
         {description ? (
-          <p className="mt-1 text-[13px] leading-6 text-content-muted">{description}</p>
+          <p className="mt-1 text-[13px] leading-6 text-content-secondary">{description}</p>
         ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -56,7 +53,7 @@ export function CardHeader({
 type BadgeTone = "neutral" | "brand" | "success" | "warning" | "danger" | "gold";
 
 const badgeToneClass: Record<BadgeTone, string> = {
-  neutral: "border-white/12 bg-white/[0.06] text-white/76",
+  neutral: "border-white/12 bg-white/[0.04] text-content-secondary",
   brand: "border-jam-blue/32 bg-jam-blue/14 text-jam-mint",
   success: "border-jam-success/32 bg-jam-success/12 text-jam-success",
   warning: "border-jam-warning/32 bg-jam-warning/12 text-jam-warning",
@@ -78,7 +75,7 @@ export function Pill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-[12px] font-semibold",
+        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-semibold leading-5",
         badgeToneClass[tone],
         className
       )}
@@ -93,7 +90,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden
-      className={cn("animate-pulse rounded-md bg-white/[0.07]", className)}
+      className={cn("animate-pulse rounded-md bg-white/10 motion-reduce:animate-none", className)}
     />
   );
 }
@@ -110,22 +107,60 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/12 px-6 py-12 text-center">
-      {icon ? <div className="text-white/32">{icon}</div> : null}
-      <p className="text-sm font-semibold text-white/82">{title}</p>
+    <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/16 px-6 py-12 text-center">
+      {icon ? (
+        <div aria-hidden className="text-content-secondary">
+          {icon}
+        </div>
+      ) : null}
+      <p className="text-base font-semibold text-content">{title}</p>
       {description ? (
-        <p className="max-w-sm text-[13px] leading-6 text-content-muted">{description}</p>
+        <p className="max-w-sm text-sm leading-6 text-content-secondary">{description}</p>
       ) : null}
       {action}
     </div>
   );
 }
 
-export function ErrorNotice({ title, message }: { title: string; message?: string | null }) {
+export function ErrorNotice({
+  title,
+  message,
+  action
+}: {
+  title: string;
+  message?: string | null;
+  action?: ReactNode;
+}) {
   return (
-    <div role="alert" className="rounded-lg border border-jam-danger/28 bg-jam-danger/10 p-5">
-      <p className="text-sm font-semibold text-white">{title}</p>
-      {message ? <p className="mt-1.5 text-[13px] leading-6 text-white/68">{message}</p> : null}
+    <div
+      role="alert"
+      className="flex items-start gap-3 rounded-lg border border-jam-danger/28 bg-jam-danger/8 p-5"
+    >
+      <AlertCircle size={20} aria-hidden className="mt-0.5 shrink-0 text-jam-danger" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-white">{title}</p>
+        {message ? (
+          <p className="mt-1.5 text-sm leading-6 text-content-secondary">{message}</p>
+        ) : null}
+        {action ? <div className="mt-4">{action}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+export function SuccessNotice({ title, message }: { title: string; message?: string }) {
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-3 rounded-lg border border-jam-success/28 bg-jam-success/8 p-5"
+    >
+      <CheckCircle2 size={20} aria-hidden className="mt-0.5 shrink-0 text-jam-success" />
+      <div>
+        <p className="text-sm font-semibold text-content">{title}</p>
+        {message ? (
+          <p className="mt-1.5 text-sm leading-6 text-content-secondary">{message}</p>
+        ) : null}
+      </div>
     </div>
   );
 }

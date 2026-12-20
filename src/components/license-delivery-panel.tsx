@@ -1,37 +1,54 @@
 "use client";
 
 import { Check, Clock3, Download, Loader2, PackageCheck, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/language-provider";
-import {
-  getBeatDeliveryPath,
-  getBeatLicenseCopy,
-  licenseLegalNotice
-} from "@/lib/beat-licenses";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-import { createLicenseDownloadUrl, type OrderSummary } from "@/lib/supabase-data";
+import { type OrderSummary } from "@/lib/supabase-data";
 import type { BeatLicenseTier, Listing } from "@/lib/types";
+import { purchasedLicensePresentation } from "@/lib/purchased-license";
+import { purchasedDeliveryUrl } from "@/lib/commerce-security-client";
 
 export function LicenseDeliveryPanel({
   order,
   listing
 }: {
   order: OrderSummary;
-  listing: Listing;
+  listing: Listing | null;
 }) {
   const { language, t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const generation = useRef(0);
+  const identity = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
+      const next = session?.user.id ?? null;
+      if (identity.current !== undefined && identity.current !== next) {
+        generation.current += 1;
+        setLoading(false);
+        setError("");
+      }
+      identity.current = next;
+    });
+    return () => {
+      generation.current += 1;
+      data.subscription.unsubscribe();
+    };
+  }, [order.id]);
 
   if (order.licenseTier === "service") {
     return null;
   }
 
   const tier = order.licenseTier satisfies BeatLicenseTier;
-  const copy = getBeatLicenseCopy(tier, language);
-  const deliveryPath = getBeatDeliveryPath(listing, tier);
+  const purchased = purchasedLicensePresentation(order.licenseSnapshot, listing, tier, language);
+  const { tieredBeat, name, files } = purchased;
 
-  if (order.paymentStatus !== "paid") {
+  if (order.paymentStatus !== "paid" || order.statusCode === "cancelled") {
     return (
       <div className="rounded-lg border border-jam-gold/25 bg-jam-gold/10 p-5">
         <div className="flex items-start gap-3">
@@ -40,9 +57,15 @@ export function LicenseDeliveryPanel({
           </span>
           <div>
             <p className="text-xs font-semibold uppercase text-jam-gold">
-              {language === "tr" ? "Ödeme bekleniyor" : "Awaiting payment"}
+              {order.statusCode === "cancelled"
+                ? language === "tr"
+                  ? "Sipariş iptal edildi"
+                  : "Order cancelled"
+                : language === "tr"
+                  ? "Ödeme bekleniyor"
+                  : "Awaiting payment"}
             </p>
-            <h2 className="mt-1 text-lg font-semibold text-white">{copy.name}</h2>
+            <h2 className="mt-1 text-lg font-semibold text-white">{name}</h2>
             <p className="mt-2 text-sm leading-6 text-white/52">
               {language === "tr"
                 ? "Teslim paketi yalnızca ödeme durumu onaylandıktan sonra açılır."
@@ -56,15 +79,21 @@ export function LicenseDeliveryPanel({
 
   async function downloadPackage() {
     const client = getSupabaseBrowserClient();
-    if (!client || !deliveryPath) {
+    if (!client) {
       setError(t("deliveryUnavailable"));
       return;
     }
 
     setLoading(true);
     setError("");
+    const operation = ++generation.current;
     try {
-      const signedUrl = await createLicenseDownloadUrl(client, listing, tier);
+      const { data: before } = await client.auth.getUser();
+      if (!before.user || operation !== generation.current) return;
+      identity.current = before.user.id;
+      const signedUrl = await purchasedDeliveryUrl(client, order.id);
+      const { data: after } = await client.auth.getUser();
+      if (operation !== generation.current || after.user?.id !== before.user.id) return;
       const anchor = document.createElement("a");
       anchor.href = signedUrl;
       anchor.download = "";
@@ -73,13 +102,14 @@ export function LicenseDeliveryPanel({
       anchor.click();
       anchor.remove();
     } catch (downloadError) {
+      if (operation !== generation.current) return;
       setError(
         `${t("downloadError")}: ${
           downloadError instanceof Error ? downloadError.message : t("unknownError")
         }`
       );
     } finally {
-      setLoading(false);
+      if (operation === generation.current) setLoading(false);
     }
   }
 
@@ -93,13 +123,15 @@ export function LicenseDeliveryPanel({
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-jam-blue">
             {t("licensePurchased")}
           </p>
-          <h2 className="mt-1 text-lg font-semibold text-white">{copy.name}</h2>
-          <p className="mt-1 text-sm text-white/52">{copy.qualifier}</p>
+          <h2 className="mt-1 text-lg font-semibold text-white">{name}</h2>
+          {purchased.qualifier ? (
+            <p className="mt-1 text-sm text-white/52">{purchased.qualifier}</p>
+          ) : null}
         </div>
       </div>
 
       <div className="mt-4 grid gap-2">
-        {copy.files.map((file) => (
+        {files.map((file) => (
           <span key={file} className="flex items-center gap-2 text-sm text-white/64">
             <Check size={14} className="text-jam-mint" />
             {file}
@@ -112,7 +144,7 @@ export function LicenseDeliveryPanel({
         {t("licenseVersion")}: {order.licenseTermsVersion ?? "-"}
       </div>
 
-      {deliveryPath ? (
+      {
         <button
           type="button"
           onClick={downloadPackage}
@@ -122,14 +154,20 @@ export function LicenseDeliveryPanel({
           {loading ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
           {loading ? t("preparingDownload") : t("downloadPackage")}
         </button>
-      ) : (
-        <p className="mt-5 rounded-md border border-jam-gold/20 bg-jam-gold/10 p-3 text-sm text-jam-gold">
-          {t("deliveryUnavailable")}
-        </p>
-      )}
+      }
 
       {error ? <p className="mt-3 text-sm leading-6 text-red-300">{error}</p> : null}
-      <p className="mt-4 text-xs leading-5 text-white/38">{licenseLegalNotice[language]}</p>
+      {purchased.terms ? (
+        <details className="mt-4 text-sm leading-6 text-content-secondary">
+          <summary className="focus-ring cursor-pointer">
+            {language === "tr" ? "Satın alınan lisans koşulları" : "Purchased license terms"}
+          </summary>
+          <p className="mt-3 whitespace-pre-wrap">{purchased.terms}</p>
+        </details>
+      ) : null}
+      {tieredBeat ? (
+        <p className="mt-4 text-xs leading-5 text-white/38">{purchased.legalNotice}</p>
+      ) : null}
     </div>
   );
 }

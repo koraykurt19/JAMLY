@@ -1,7 +1,7 @@
 import {
   adminErrorResponse,
   noStoreHeaders,
-  requireAdmin,
+  requireCapability,
   sanitizeSearch
 } from "@/lib/server/admin";
 import { betaAllowedHandleSet } from "@/lib/beta-access";
@@ -15,7 +15,7 @@ type AccountStatus = (typeof accountStatuses)[number];
 
 export async function GET(request: Request) {
   try {
-    const { client } = await requireAdmin(request);
+    const { client } = await requireCapability(request, "user.view");
     const url = new URL(request.url);
     const search = sanitizeSearch(url.searchParams.get("q"));
     const status = url.searchParams.get("status")?.trim() ?? "";
@@ -36,6 +36,11 @@ export async function GET(request: Request) {
       query = query.or(`handle.ilike.%${search}%,full_name.ilike.%${search}%`);
     }
 
+    const { data: canManageRetention, error: retentionCapabilityError } = await client.rpc("admin_has", {
+      p_capability: "admin.manage"
+    });
+    if (retentionCapabilityError) throw retentionCapabilityError;
+
     const [
       { data: users, error: usersError },
       { data: admins, error: adminsError },
@@ -46,7 +51,9 @@ export async function GET(request: Request) {
       await Promise.all([
         query,
         client.from("admin_accounts").select("user_id, role, is_active"),
-        client.from("profile_retention_settings").select("profile_id, plan, retention_multiplier"),
+        canManageRetention
+          ? client.from("profile_retention_settings").select("profile_id, plan, retention_multiplier")
+          : Promise.resolve({ data: [], error: null }),
         client.from("profile_beta_access").select("profile_id, is_active"),
         getActiveListingCounts(client)
       ]);
@@ -101,8 +108,8 @@ export async function GET(request: Request) {
             isBetaAllowed:
               user.account_status === "active" &&
               (isAdmin || isBetaDirectAllowed || isBetaHandleAllowed),
-            retentionPlan: retention?.plan ?? "standard",
-            retentionMultiplier: Number(retention?.retention_multiplier ?? 1),
+            retentionPlan: canManageRetention ? retention?.plan ?? "standard" : null,
+            retentionMultiplier: canManageRetention ? Number(retention?.retention_multiplier ?? 1) : null,
             readiness: {
               score: readiness.score,
               level: readiness.level,
@@ -123,7 +130,7 @@ function isAccountStatus(value: string): value is AccountStatus {
   return (accountStatuses as readonly string[]).includes(value);
 }
 
-async function getActiveListingCounts(client: Awaited<ReturnType<typeof requireAdmin>>["client"]) {
+async function getActiveListingCounts(client: Awaited<ReturnType<typeof requireCapability>>["client"]) {
   const { data, error } = await client.from("listings").select("creator_id").eq("is_active", true);
   if (error) throw error;
   const counts = new Map<string, number>();

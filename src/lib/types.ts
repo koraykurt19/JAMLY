@@ -74,6 +74,7 @@ export type Creator = {
 };
 
 export type Listing = {
+  commerce?: import("@/lib/listing-commerce").ListingCommerce;
   id: string;
   creatorId: string;
   creatorHandle: string;

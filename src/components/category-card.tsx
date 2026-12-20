@@ -17,9 +17,9 @@ export function CategoryCard({
   return (
     <Link
       href={href}
-      className="focus-ring group flex min-h-40 flex-col justify-between rounded-lg border border-white/[0.09] bg-[#121722] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-jam-blue/45 hover:bg-[#151b27]"
+      className="focus-ring group flex min-h-40 flex-col justify-between rounded-lg border border-white/10 bg-jam-surface p-4 transition-colors duration-150 hover:border-jam-blue/50 hover:bg-jam-raised"
     >
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex w-full items-center justify-between gap-3">
         <span
           className={`flex h-11 w-11 items-center justify-center rounded-md border ${
             accent === "cyan"
@@ -27,16 +27,19 @@ export function CategoryCard({
               : "border-jam-blue/24 bg-jam-blue/10 text-jam-blue"
           }`}
         >
-          <Icon size={20} />
+          <Icon size={20} aria-hidden />
         </span>
         <ArrowUpRight
           size={18}
-          className="text-white/28 transition group-hover:text-white/74"
+          aria-hidden
+          className="shrink-0 text-content-secondary transition-colors group-hover:text-jam-mint"
         />
       </div>
-      <div className="mt-6">
+      <div className="mt-4 min-w-0">
         <h3 className="text-base font-semibold text-white">{title}</h3>
-        <p className="mt-1.5 text-sm leading-5 text-white/46">{description}</p>
+        <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-content-secondary">
+          {description}
+        </p>
       </div>
     </Link>
   );

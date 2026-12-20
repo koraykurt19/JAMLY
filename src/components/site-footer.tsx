@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, AudioLines } from "lucide-react";
 import { JamlyWordmark } from "@/components/jamly-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useI18n } from "@/components/language-provider";
@@ -11,48 +11,32 @@ export function SiteFooter() {
   const { language } = useI18n();
   const groups = [
     {
-      title: language === "tr" ? "Platform" : "Platform",
+      title: language === "tr" ? "Keşfet" : "Explore",
       links: [
-        { href: "/discover", label: language === "tr" ? "Jam Alanı" : "Jam Place" },
+        { href: "/marketplace", label: language === "tr" ? "Jam Alanı" : "Marketplace" },
+        { href: "/discover", label: language === "tr" ? "Sesleri keşfet" : "Discover sounds" },
         { href: "/beats", label: language === "tr" ? "Beatler" : "Beats" },
-        {
-          href: "/services",
-          label: language === "tr" ? "Hizmetler" : "Services"
-        },
-        { href: "/#creators", label: language === "tr" ? "Üreticiler" : "Producers" },
-        { href: "/jam-match", label: "Jam Match" }
+        { href: "/services", label: language === "tr" ? "Müzik hizmetleri" : "Music services" },
+        { href: "/jam-match", label: "JAM Match" }
       ]
     },
     {
-      title: language === "tr" ? "Üreticiler" : "Creators",
+      title: language === "tr" ? "Üreticiler için" : "For creators",
       links: [
-        { href: "/upload", label: language === "tr" ? "İş yayınla" : "Publish work" },
+        { href: "/upload", label: language === "tr" ? "İşini yayınla" : "Publish your work" },
         {
           href: "/dashboard/creator",
-          label: language === "tr" ? "Satış alanı" : "Seller workspace"
+          label: language === "tr" ? "Üretici çalışma alanı" : "Creator workspace"
         },
+        { href: "/collab", label: language === "tr" ? "Collab projeleri" : "Collab projects" },
         {
-          href: "/dashboard",
-          label: language === "tr" ? "Hesap paneli" : "Account dashboard"
+          href: "/#creators",
+          label: language === "tr" ? "Üreticilerle tanış" : "Meet the creators"
         }
       ]
     },
     {
-      title: language === "tr" ? "Bağlantı" : "Connect",
-      links: [
-        { href: "/messages", label: language === "tr" ? "Mesajlar" : "Messages" },
-        {
-          href: "/auth/sign-in",
-          label: language === "tr" ? "Giriş yap" : "Sign in"
-        },
-        {
-          href: "/auth/sign-up",
-          label: language === "tr" ? "Hesap oluştur" : "Create account"
-        }
-      ]
-    },
-    {
-      title: language === "tr" ? "Destek" : "Support",
+      title: language === "tr" ? "Bağlantıda kal" : "Get in touch",
       links: [
         {
           href: createMailto(JAMLY_EMAILS.support, {
@@ -70,7 +54,7 @@ export function SiteFooter() {
           href: createMailto(JAMLY_EMAILS.contact, {
             subject: language === "tr" ? "Jamly iletişim" : "Contact Jamly"
           }),
-          label: language === "tr" ? "Bize ulaşın" : "Contact us"
+          label: language === "tr" ? "Bize ulaş" : "Contact us"
         },
         {
           href: createMailto(JAMLY_EMAILS.social, {
@@ -83,54 +67,63 @@ export function SiteFooter() {
   ];
 
   return (
-    <footer className="border-t border-white/[0.08] bg-[#080a0f]">
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 xl:px-10">
-        <div className="grid gap-12 lg:grid-cols-[1.1fr_1.9fr]">
+    <footer className="border-t border-white/10 bg-jam-panel/50">
+      <div className="mx-auto w-full max-w-[1440px] px-4 pb-7 pt-12 sm:px-6 lg:px-8 xl:px-10">
+        <div className="grid gap-10 lg:grid-cols-[1.1fr_1.9fr] lg:gap-16">
           <div className="max-w-sm">
-            <JamlyWordmark />
-            <p className="mt-5 text-sm leading-6 text-white/48">
+            <Link href="/" className="focus-ring inline-block rounded-md" aria-label="JAMLY">
+              <JamlyWordmark />
+            </Link>
+            <p className="mt-5 text-xl font-medium tracking-tight text-white">
+              Make music. Together.
+            </p>
+            <p className="mt-3 max-w-xs text-sm leading-6 text-content-secondary">
               {language === "tr"
-                ? "Beat lisansları, vokal, söz yazımı, miks, mastering ve özel prodüksiyon için bağımsız müzik üreticilerinin Jam Alanı."
-                : "The Jam Place for beat licenses, vocals, songwriting, mixing, mastering, and custom production."}
+                ? "Fikrini bir sonraki sese taşı. Beat, müzik hizmeti ve yaratıcı iş birliği için buluşma noktası."
+                : "Take your idea to its next sound. A meeting place for beats, music services and creative collaboration."}
             </p>
             <Link
-              href="/discover"
-              className="focus-ring mt-6 inline-flex min-h-11 items-center gap-2 rounded-md border border-white/10 px-4 text-sm font-semibold text-white/72 transition hover:border-jam-blue/40 hover:bg-jam-blue/10 hover:text-white"
+              href="/marketplace"
+              className="focus-ring mt-5 inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-semibold text-jam-mint transition-colors hover:text-white"
             >
-              {language === "tr" ? "Jam Alanı'nı aç" : "Open Jam Place"}
-              <ArrowUpRight size={16} />
+              {language === "tr" ? "Bir sonraki sesini bul" : "Find your next sound"}
+              <ArrowUpRight size={17} />
             </Link>
           </div>
-
-          <div className="grid grid-cols-2 gap-8 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3">
             {groups.map((group) => (
-              <div key={group.title}>
-                <h2 className="text-xs font-semibold uppercase text-white/36">
+              <nav key={group.title} aria-label={group.title}>
+                <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-white">
                   {group.title}
                 </h2>
-                <div className="mt-4 grid gap-3">
+                <ul className="mt-3 space-y-1">
                   {group.links.map((link) => (
-                    <Link
-                      key={link.href}
-                      href={link.href}
-                      prefetch={link.href === "/auth/sign-up" ? false : undefined}
-                      className="focus-ring w-fit rounded-sm text-sm text-white/58 transition hover:text-white"
-                    >
-                      {link.label}
-                    </Link>
+                    <li key={link.href}>
+                      <Link
+                        href={link.href}
+                        className="focus-ring inline-flex min-h-11 items-center rounded-sm py-1 text-sm text-content-secondary transition-colors hover:text-white"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </nav>
             ))}
           </div>
         </div>
-
-        <div className="mt-12 flex flex-col gap-5 border-t border-white/[0.08] pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-white/34">
+        <div className="mt-10 flex flex-col gap-5 border-t border-white/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-content-secondary">
             © {new Date().getFullYear()} JAMLY.{" "}
             {language === "tr" ? "Tüm hakları saklıdır." : "All rights reserved."}
           </p>
-          <LanguageToggle menuPlacement="top" />
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5 text-xs text-content-secondary">
+              <AudioLines size={15} className="text-jam-mint" />
+              {language === "tr" ? "Müzik için bir arada." : "Connected by music."}
+            </span>
+            <LanguageToggle menuPlacement="top" />
+          </div>
         </div>
       </div>
     </footer>

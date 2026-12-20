@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { AdminSessionBoundary } from "@/components/admin/admin-session-boundary";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 
 export const metadata: Metadata = {
@@ -38,9 +39,11 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const { data: role } = await client.rpc("current_admin_role");
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
-      <AdminNav role={role ?? null} />
-      <div className="mt-6">{children}</div>
-    </div>
+    <AdminSessionBoundary key={user.id} userId={user.id}>
+      <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
+        <AdminNav role={role ?? null} />
+        <div className="mt-6">{children}</div>
+      </div>
+    </AdminSessionBoundary>
   );
 }

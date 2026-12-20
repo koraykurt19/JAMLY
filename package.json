@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"require('node:fs').rmSync('.test-build',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node scripts/setup-test-build.mjs && node .test-build/tests/run-tests.js && node --test .test-build/tests/email-delivery.test.js",
+    "test": "node -e \"require('node:fs').rmSync('.test-build',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node scripts/setup-test-build.mjs && node .test-build/tests/run-tests.js && node --test .test-build/tests/*.test.js",
     "supabase:check": "node scripts/check-supabase.mjs",
     "supabase:apply-schema": "node scripts/apply-supabase-schema.mjs",
     "supabase:apply-migration": "node scripts/apply-supabase-migration.mjs",

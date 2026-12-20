@@ -70,14 +70,6 @@ export async function POST(request: Request) {
       });
       if (error) throw new Error(error.message);
 
-      await client.rpc("record_admin_action", {
-        p_action: "badge.revoke",
-        p_target_type: "profile",
-        p_target_id: profileId,
-        p_reason: reason,
-        p_after: { badge_key: badgeKey }
-      });
-
       return Response.json({ ok: true }, { headers: noStoreHeaders() });
     }
 
@@ -88,14 +80,6 @@ export async function POST(request: Request) {
       p_source: "manual"
     });
     if (error) throw new Error(error.message);
-
-    await client.rpc("record_admin_action", {
-      p_action: "badge.grant",
-      p_target_type: "profile",
-      p_target_id: profileId,
-      p_reason: body?.reason ?? null,
-      p_after: { badge_key: badgeKey }
-    });
 
     return Response.json({ ok: true, awardId: data }, { headers: noStoreHeaders() });
   } catch (error) {

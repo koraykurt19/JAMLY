@@ -1,7 +1,7 @@
 import {
   adminErrorResponse,
   noStoreHeaders,
-  requireAdmin,
+  requireCapability,
   sanitizeSearch
 } from "@/lib/server/admin";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const { client } = await requireAdmin(request);
+    const { client } = await requireCapability(request, "listing.moderate");
     const url = new URL(request.url);
     const search = sanitizeSearch(url.searchParams.get("q"));
     const state = url.searchParams.get("state")?.trim() ?? "";

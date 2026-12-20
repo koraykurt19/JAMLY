@@ -17,6 +17,7 @@ import {
   type WaitlistSubmission
 } from "@/lib/waitlist";
 import { queueWaitlistVerificationEmail } from "@/lib/server/mailer";
+import { createServiceRoleClient } from "@/lib/server/supabase-service";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   let payload: Partial<WaitlistSubmission>;
   try {
-    payload = (await request.json()) as Partial<WaitlistSubmission>;
+    const body: unknown = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return Response.json(
+        { error: "invalid_body", message: "Request body must be a JSON object." },
+        { status: 400, headers: noStore }
+      );
+    }
+    payload = body as Partial<WaitlistSubmission>;
   } catch {
     return Response.json(
       { error: "invalid_body", message: "Request body must be JSON." },
@@ -80,16 +88,16 @@ export async function POST(request: Request) {
 
   const submission: WaitlistSubmission = {
     email,
-    displayName: payload.displayName?.trim() || undefined,
-    reservedUsername: payload.reservedUsername
+    displayName: typeof payload.displayName === "string" ? payload.displayName.trim() || undefined : undefined,
+    reservedUsername: typeof payload.reservedUsername === "string"
       ? normalizeUsername(payload.reservedUsername)
       : undefined,
     persona: (payload.persona ?? "both") as WaitlistPersona,
     interests: Array.isArray(payload.interests) ? payload.interests.slice(0, 8) : [],
     locale: payload.locale === "en" ? "en" : "tr",
-    referralCode: normalizeReferralCode(payload.referralCode),
-    acceptedTerms: Boolean(payload.acceptedTerms),
-    marketingOptIn: Boolean(payload.marketingOptIn),
+    referralCode: normalizeReferralCode(typeof payload.referralCode === "string" ? payload.referralCode : undefined),
+    acceptedTerms: payload.acceptedTerms === true,
+    marketingOptIn: payload.marketingOptIn === true,
     utm: payload.utm,
     launchSignal: sanitizeLaunchSignal(payload.launchSignal)
   };
@@ -102,7 +110,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const client = createServiceClient();
+  // Token issuance is trusted work; the corresponding RPC is not browser-executable.
+  const client = createServiceRoleClient();
   if (!client) {
     return Response.json(
       {

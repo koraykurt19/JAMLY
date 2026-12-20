@@ -16,8 +16,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { UiSelect } from "@/components/ui-select";
+import { Modal } from "@/components/ui/modal";
 import { useI18n } from "@/components/language-provider";
 import { cn, currency, shortDate } from "@/lib/format";
+import { roleHas, type AdminCapability, type AdminRole } from "@/lib/admin-client";
 import {
   getSupabaseBrowserClient,
   isSupabaseConfigured
@@ -25,14 +27,6 @@ import {
 
 type AccountStatus = "active" | "suspended" | "banned";
 type RetentionPlan = "standard" | "premium";
-type AdminRole =
-  | "super_admin"
-  | "admin"
-  | "moderator"
-  | "support"
-  | "finance"
-  | "content_reviewer"
-  | "analyst";
 type AdminTab = "overview" | "users" | "listings" | "orders" | "skills";
 
 type Overview = {
@@ -64,8 +58,8 @@ type AdminUser = {
   isBetaHandleAllowed: boolean;
   isBetaDirectAllowed: boolean;
   isBetaAllowed: boolean;
-  retentionPlan: RetentionPlan;
-  retentionMultiplier: number;
+  retentionPlan: RetentionPlan | null;
+  retentionMultiplier: number | null;
   readiness: {
     score: number;
     level: "empty" | "started" | "ready" | "launch_ready";
@@ -124,15 +118,15 @@ type AdminState =
     }
   | { status: "error"; message: string };
 
-const tabs: Array<{ id: AdminTab; icon: typeof Gauge }> = [
-  { id: "overview", icon: Gauge },
-  { id: "users", icon: UsersRound },
-  { id: "listings", icon: Store },
-  { id: "orders", icon: ShieldCheck },
-  { id: "skills", icon: SlidersHorizontal }
+const tabs: Array<{ id: AdminTab; icon: typeof Gauge; capability: AdminCapability }> = [
+  { id: "overview", icon: Gauge, capability: "user.view" },
+  { id: "users", icon: UsersRound, capability: "user.view" },
+  { id: "listings", icon: Store, capability: "listing.moderate" },
+  { id: "orders", icon: ShieldCheck, capability: "order.manage" },
+  { id: "skills", icon: SlidersHorizontal, capability: "config.manage" }
 ];
 
-export function AdminDashboard() {
+export function AdminDashboard({ role }: { role: AdminRole | null }) {
   const { currencyCode, language, usdTryRate } = useI18n();
   const [state, setState] = useState<AdminState>(() =>
     isSupabaseConfigured() ? { status: "loading" } : { status: "unconfigured" }
@@ -144,6 +138,10 @@ export function AdminDashboard() {
   const [updatingAdminId, setUpdatingAdminId] = useState<string | null>(null);
   const [updatingBetaId, setUpdatingBetaId] = useState<string | null>(null);
   const [updatingRetentionId, setUpdatingRetentionId] = useState<string | null>(null);
+  const [statusChange, setStatusChange] = useState<{ userId: string; status: AccountStatus } | null>(null);
+  const [statusReason, setStatusReason] = useState("");
+  const [statusError, setStatusError] = useState("");
+  const closeStatusChange = useCallback(() => setStatusChange(null), []);
 
   const text = useMemo(() => getAdminCopy(language), [language]);
 
@@ -162,6 +160,7 @@ export function AdminDashboard() {
     setState((current) => (current.status === "ready" ? current : { status: "loading" }));
 
     try {
+      if (!roleHas(role, "user.view")) throw new Error(text.error);
       const {
         data: { session }
       } = await client.auth.getSession();
@@ -179,9 +178,15 @@ export function AdminDashboard() {
       const [overview, users, listings, orders, skills] = await Promise.all([
         adminFetch<{ overview: Overview | null }>("/api/admin/overview", token),
         adminFetch<{ users: AdminUser[] }>(`/api/admin/users?${userParams.toString()}`, token),
-        adminFetch<{ listings: AdminListing[] }>("/api/admin/listings", token),
-        adminFetch<{ orders: AdminOrder[] }>("/api/admin/orders", token),
-        adminFetch<{ skills: AdminSkill[] }>("/api/admin/config/skills", token)
+        roleHas(role, "listing.moderate")
+          ? adminFetch<{ listings: AdminListing[] }>("/api/admin/listings", token)
+          : Promise.resolve({ listings: [] }),
+        roleHas(role, "order.manage")
+          ? adminFetch<{ orders: AdminOrder[] }>("/api/admin/orders", token)
+          : Promise.resolve({ orders: [] }),
+        roleHas(role, "config.manage")
+          ? adminFetch<{ skills: AdminSkill[] }>("/api/admin/config/skills", token)
+          : Promise.resolve({ skills: [] })
       ]);
 
       setState({
@@ -198,13 +203,13 @@ export function AdminDashboard() {
         message: error instanceof Error ? error.message : text.error
       });
     }
-  }, [query, text.error, userStatus]);
+  }, [query, role, text.error, userStatus]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function updateUserStatus(userId: string, status: AccountStatus) {
+  async function updateUserStatus(userId: string, status: AccountStatus, reason: string) {
     const client = getSupabaseBrowserClient();
     if (!client || state.status !== "ready") return;
 
@@ -217,7 +222,7 @@ export function AdminDashboard() {
 
       await adminFetch(`/api/admin/users/${userId}/status`, session.access_token, {
         method: "PATCH",
-        body: JSON.stringify({ status })
+        body: JSON.stringify({ status, reason })
       });
 
       setState({
@@ -226,11 +231,10 @@ export function AdminDashboard() {
           user.id === userId ? { ...user, status } : user
         )
       });
+      setStatusChange(null);
+      setStatusReason("");
     } catch (error) {
-      setState({
-        status: "error",
-        message: error instanceof Error ? error.message : text.error
-      });
+      setStatusError(error instanceof Error ? error.message : text.error);
     } finally {
       setUpdatingUserId(null);
     }
@@ -416,7 +420,7 @@ export function AdminDashboard() {
       {state.status === "ready" ? (
         <>
           <div className="mt-7 flex gap-2 overflow-x-auto pb-2">
-            {tabs.map((tab) => {
+            {tabs.filter((tab) => roleHas(role, tab.capability)).map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
@@ -449,9 +453,15 @@ export function AdminDashboard() {
               updatingBetaId={updatingBetaId}
               updatingRetentionId={updatingRetentionId}
               text={text}
+              canModerate={roleHas(role, "user.moderate")}
+              canManageAccess={roleHas(role, "admin.manage")}
               onQueryChange={setQuery}
               onStatusChange={setUserStatus}
-              onUpdateStatus={updateUserStatus}
+              onUpdateStatus={(userId, status) => {
+                setStatusChange({ userId, status });
+                setStatusReason("");
+                setStatusError("");
+              }}
               onUpdateAdminRole={updateAdminRole}
               onUpdateBetaAccess={updateBetaAccess}
               onUpdateRetentionPlan={updateRetentionPlan}
@@ -478,6 +488,41 @@ export function AdminDashboard() {
           {activeTab === "skills" ? <SkillsPanel skills={state.skills} language={language} text={text} /> : null}
         </>
       ) : null}
+      <Modal
+        open={statusChange !== null}
+        onClose={closeStatusChange}
+        title={language === "tr" ? "Hesap durumunu değiştir" : "Change account status"}
+        busy={updatingUserId !== null}
+      >
+        {statusChange ? (
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            void updateUserStatus(statusChange.userId, statusChange.status, statusReason.trim());
+          }} className="space-y-4">
+            <p className="text-sm text-white/70">{text.statusLabels[statusChange.status]}</p>
+            <label className="block space-y-2 text-sm text-white/70">
+              <span>{language === "tr" ? "İşlem nedeni" : "Reason for this change"}</span>
+              <textarea
+                value={statusReason}
+                onChange={(event) => setStatusReason(event.target.value)}
+                required={statusChange.status !== "active"}
+                minLength={statusChange.status !== "active" ? 3 : undefined}
+                maxLength={2000}
+                disabled={updatingUserId !== null}
+                className="input-field min-h-24"
+              />
+            </label>
+            {statusError ? <p role="alert" className="text-sm text-red-300">{statusError}</p> : null}
+            <button
+              type="submit"
+              disabled={updatingUserId !== null || (statusChange.status !== "active" && statusReason.trim().length < 3)}
+              className="focus-ring min-h-11 rounded-md bg-jam-mint px-4 text-sm font-bold text-black disabled:opacity-40"
+            >
+              {updatingUserId ? (language === "tr" ? "Kaydediliyor..." : "Saving...") : (language === "tr" ? "Kaydet" : "Save")}
+            </button>
+          </form>
+        ) : null}
+      </Modal>
     </section>
   );
 }
@@ -515,6 +560,8 @@ function UsersPanel({
   updatingAdminId,
   updatingBetaId,
   updatingRetentionId,
+  canModerate,
+  canManageAccess,
   text,
   onQueryChange,
   onStatusChange,
@@ -530,10 +577,12 @@ function UsersPanel({
   updatingAdminId: string | null;
   updatingBetaId: string | null;
   updatingRetentionId: string | null;
+  canModerate: boolean;
+  canManageAccess: boolean;
   text: AdminCopy;
   onQueryChange: (query: string) => void;
   onStatusChange: (status: "all" | AccountStatus) => void;
-  onUpdateStatus: (userId: string, status: AccountStatus) => Promise<void>;
+  onUpdateStatus: (userId: string, status: AccountStatus) => void;
   onUpdateAdminRole: (user: AdminUser, isActive: boolean) => Promise<void>;
   onUpdateBetaAccess: (user: AdminUser, isActive: boolean) => Promise<void>;
   onUpdateRetentionPlan: (user: AdminUser, plan: RetentionPlan) => Promise<void>;
@@ -620,7 +669,7 @@ function UsersPanel({
                 <ReadinessBadge user={user} text={text} />
               </Td>
               <Td>
-                <div className="flex flex-col gap-1.5">
+                {canManageAccess && user.retentionPlan ? <div className="flex flex-col gap-1.5">
                   <span className="inline-flex w-fit rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-xs font-semibold text-white/66">
                     {retentionPlanLabel(text, user.retentionPlan)}
                     <span className="ml-1 text-white/34">x{user.retentionMultiplier}</span>
@@ -628,13 +677,13 @@ function UsersPanel({
                   <span className="text-[11px] text-white/36">
                     {user.retentionPlan === "premium" ? text.retentionPremiumHint : text.retentionStandardHint}
                   </span>
-                </div>
+                </div> : <span className="text-white/36">—</span>}
               </Td>
               <Td><StatusPill status={user.status} text={text} /></Td>
               <Td>{shortDate(user.createdAt)}</Td>
               <Td>
                 <div className="flex flex-wrap gap-2">
-                  {(["active", "suspended", "banned"] as const).map((nextStatus) => (
+                  {canModerate ? (["active", "suspended", "banned"] as const).map((nextStatus) => (
                     <button
                       key={nextStatus}
                       type="button"
@@ -644,7 +693,8 @@ function UsersPanel({
                     >
                       {text.statusLabels[nextStatus]}
                     </button>
-                  ))}
+                  )) : null}
+                  {canManageAccess ? <>
                   <button
                     type="button"
                     disabled={updatingAdminId === user.id}
@@ -672,6 +722,7 @@ function UsersPanel({
                       {retentionActionLabel(text, plan, updatingRetentionId === user.id)}
                     </button>
                   ))}
+                  </> : null}
                 </div>
               </Td>
             </tr>
